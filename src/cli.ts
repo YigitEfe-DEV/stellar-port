@@ -3,6 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { rpc } from "@stellar/stellar-sdk";
 import { migrateSource } from "./codemod/index.js";
+import { horizonKeyProvider } from "./accounts/horizon-provider.js";
+import { ledgerMetaIndex } from "./accounts/meta-index.js";
+import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
 
@@ -25,6 +28,16 @@ program
   )
   .option("--public-url <url>", "the public URL clients reach the bridge at, used in HAL links")
   .option("--incomplete-accounts <mode>", "mark or error, when an account has unexplained subentries", "mark")
+  .option(
+    "--account-keys-horizon <url>",
+    "list account subentry keys from this Horizon (temporary migration source; values still come from RPC)",
+  )
+  .option("--account-keys-meta-index", "index account subentry keys from ledger metadata in the background")
+  .option(
+    "--meta-index-start <ledger>",
+    "first ledger the metadata index ingests (default: oldest ledger RPC retains)",
+    (value: string) => Number.parseInt(value, 10),
+  )
   .action(
     (options: {
       rpc: string;
@@ -34,14 +47,31 @@ program
       trustlineAsset?: string[];
       incompleteAccounts: string;
       publicUrl?: string;
+      accountKeysHorizon?: string;
+      accountKeysMetaIndex?: boolean;
+      metaIndexStart?: number;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
       }
-      const server = new rpc.Server(options.rpc);
-      const client = new PortClient(sdkRpcBackend(server), {
+      const backend = sdkRpcBackend(new rpc.Server(options.rpc));
+      const providers: AccountDataProvider[] = [];
+      if (options.accountKeysHorizon) {
+        if (!options.network) throw new Error("--account-keys-horizon needs --network");
+        providers.push(horizonKeyProvider({ baseUrl: options.accountKeysHorizon, networkPassphrase: options.network }));
+      }
+      if (options.accountKeysMetaIndex) {
+        const index = ledgerMetaIndex(backend, {
+          ...(options.metaIndexStart !== undefined ? { startLedger: options.metaIndexStart } : {}),
+          ...(options.network ? { networkPassphrase: options.network } : {}),
+        });
+        providers.push(index);
+        runIngestLoop(index);
+      }
+      const client = new PortClient(backend, {
         ...(options.network ? { networkPassphrase: options.network } : {}),
         trustlineAssets: options.trustlineAsset ?? [],
+        accountDataProviders: providers,
         incompleteAccounts: options.incompleteAccounts,
       });
       const http = createPortServer(client, {
@@ -53,6 +83,20 @@ program
       });
     },
   );
+
+/** Keep the metadata index caught up: ingest until current, then poll every ledger close. */
+function runIngestLoop(index: { ingestNext(): Promise<number> }): void {
+  const tick = async () => {
+    let applied = 0;
+    try {
+      applied = await index.ingestNext();
+    } catch (error) {
+      process.stderr.write("meta index: " + (error instanceof Error ? error.message : String(error)) + "\n");
+    }
+    setTimeout(tick, applied > 0 ? 0 : 5000).unref();
+  };
+  void tick();
+}
 
 program
   .command("codemod")

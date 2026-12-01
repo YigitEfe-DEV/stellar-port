@@ -140,3 +140,25 @@ describe("HAL", () => {
     expect(() => createPortServer(new PortClient(new FakeRpc(1, 2)))).toThrow(/publicBaseUrl/);
   });
 });
+
+describe("HTTP account", () => {
+  it("answers a Horizon account record with links and Port's completeness report", async () => {
+    const { accountEntry, EntryBackend } = await import("./support/ledger.js");
+    const entries = new EntryBackend().put(accountEntry(A, { balance: 25_000_000n }));
+    const rpc = Object.assign(new FakeRpc(1_000, 2_000), { getLedgerEntries: entries.getLedgerEntries.bind(entries) });
+    const url = await serve(rpc);
+    const res = await get(`${url}/accounts/${A}`);
+    expect(res.status).toBe(200);
+    expect(res.type).toBe("application/hal+json; charset=utf-8");
+    expect(res.body._links.self.href).toBe(`${BASE}/accounts/${A}`);
+    expect(res.body.balances).toEqual([
+      { balance: "2.5000000", buying_liabilities: "0.0000000", selling_liabilities: "0.0000000", asset_type: "native" },
+    ]);
+    expect(res.body.port_completeness).toMatchObject({ balances: "complete", subentries: { total: 0, accounted: 0 } });
+    expect(Object.keys(res.body)[0]).toBe("_links");
+
+    const missing = await get(`${url}/accounts/${B}`);
+    expect(missing.status).toBe(404);
+    expect(missing.type).toBe("application/problem+json; charset=utf-8");
+  });
+});
