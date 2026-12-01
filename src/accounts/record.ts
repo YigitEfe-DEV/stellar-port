@@ -105,23 +105,24 @@ export function accountRecord(id: string, snapshot: AccountSnapshot, options: { 
       balance: formatStroops(BigInt(t.entry.balance)),
       limit: formatStroops(BigInt(t.entry.limit)),
       ...trustlineLiabilities(t.entry),
+      // Horizon writes the sponsor right after the liabilities.
+      ...(t.sponsor !== undefined ? { sponsor: t.sponsor } : {}),
       last_modified_ledger: t.lastModifiedLedger,
       ...trustlineFlags(t.entry.flags),
       asset_type: asset.asset_type,
       asset_code: asset.asset_code as string,
       asset_issuer: asset.asset_issuer as string,
-      ...(t.sponsor !== undefined ? { sponsor: t.sponsor } : {}),
     });
   }
   for (const p of pools) {
     balances.push({
       balance: formatStroops(BigInt(p.entry.balance)),
       limit: formatStroops(BigInt(p.entry.limit)),
+      ...(p.sponsor !== undefined ? { sponsor: p.sponsor } : {}),
       last_modified_ledger: p.lastModifiedLedger,
       ...trustlineFlags(p.entry.flags),
       asset_type: "liquidity_pool_shares",
       liquidity_pool_id: p.poolId,
-      ...(p.sponsor !== undefined ? { sponsor: p.sponsor } : {}),
     });
   }
   balances.push({
