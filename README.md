@@ -1,0 +1,41 @@
+# @stellar-forge/port
+
+A **Horizon compatible facade over Stellar RPC**. Horizon is being retired and the
+two protocols do not match, so this is the piece in between for an application that
+has to move.
+
+## What it does
+
+* **The endpoints.** The root document, the account document, the payments of an
+  account and a transaction, in the Horizon response shapes.
+* **The payment feed.** Built from the unified asset events of CAP-67 and
+  republished as the server sent events stream that Horizon served.
+* **The codemod.** `migrateSource` rewrites the import and the client of a Horizon
+  application. It is textual on purpose, so the result is easy to review.
+* **The seam.** The RPC surface the bridge needs is a small interface, so a test can
+  replace it.
+
+## Example
+
+```
+import { rpc } from "@stellar/stellar-sdk";
+import { PortClient, createPortServer, sdkRpcBackend } from "@stellar-forge/port";
+
+const client = new PortClient(sdkRpcBackend(new rpc.Server("https://soroban-testnet.stellar.org")));
+createPortServer(client).listen(3000);
+```
+
+## The command line
+
+```
+# serve the Horizon compatible API
+sf-port serve --rpc https://soroban-testnet.stellar.org --port 3000
+
+# migrate a source file from the Horizon client
+sf-port codemod src/horizon-client.ts --write
+```
+
+## What it does not do
+
+It is not a complete Horizon replacement. The endpoints that need a view the RPC
+cannot serve cheaply, such as a global asset list, are not implemented.

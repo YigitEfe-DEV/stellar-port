@@ -1,0 +1,32 @@
+{
+  "name": "@stellar-forge/port",
+  "version": "0.1.0",
+  "description": "Horizon-compatible REST facade over Stellar RPC, with an SSE event bridge and a codemod for migrating legacy Horizon clients.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sf-port": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./codemod": {
+      "types": "./dist/codemod/index.d.ts",
+      "import": "./dist/codemod/index.js"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "commander": "^14.0.3"
+  },
+  "keywords": ["stellar", "horizon", "rpc", "migration", "sse"]
+}
