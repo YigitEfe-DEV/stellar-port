@@ -5,7 +5,10 @@ import { Contract, Networks, xdr } from "@stellar/stellar-sdk";
 import { symbolOf } from "../src/horizon.js";
 import { parseTransaction, resolvePayments } from "../src/payments.js";
 import type { RpcEvent, RpcTransaction } from "../src/rpc.js";
-import { accountFromEntry } from "../src/server.js";
+import { completenessOf } from "../src/accounts/completeness.js";
+import { EMPTY_KEYS } from "../src/accounts/provider.js";
+import { accountRecord } from "../src/accounts/record.js";
+import { readAccountSnapshot } from "../src/accounts/snapshot.js";
 
 /**
  * Paired Horizon / RPC responses captured from the public testnet on
@@ -133,15 +136,24 @@ describe("testnet fixtures 2026-12-01", () => {
   });
 
   // D4: the native balance in Horizon units, from a real account entry.
-  it("format the native balance of a real account entry", () => {
+  it("format the native balance of a real account entry", async () => {
     const result = load("rpc/getLedgerEntries_account_from.json").body.result;
     const raw = result.entries[0];
-    const account = xdr.LedgerEntryData.fromXDR(raw.xdr, "base64");
-    if (account.type !== "account") throw new Error("fixture is not an account entry");
-    const horizon = accountFromEntry(manifest.anchor.from, account.account, [], {
-      asOfLedger: result.latestLedger,
-      lastModifiedLedger: raw.lastModifiedLedgerSeq,
-    });
+    const entries = {
+      getLedgerEntries: async () => ({
+        latestLedger: result.latestLedger as number,
+        entries: [
+          {
+            key: xdr.LedgerKey.fromXDR(raw.key, "base64"),
+            val: xdr.LedgerEntryData.fromXDR(raw.xdr, "base64"),
+            lastModifiedLedgerSeq: raw.lastModifiedLedgerSeq as number,
+          },
+        ],
+      }),
+    };
+    const snapshot = await readAccountSnapshot(entries, manifest.anchor.from, EMPTY_KEYS);
+    if (!snapshot) throw new Error("fixture account not found");
+    const horizon = { ...accountRecord(manifest.anchor.from, snapshot), port_completeness: completenessOf(snapshot, { providers: [] }) };
     expect(horizon.balances).toEqual([
       {
         balance: "12631.5638351",
@@ -152,6 +164,12 @@ describe("testnet fixtures 2026-12-01", () => {
     ]);
     expect(horizon.last_modified_ledger).toBe(6028209);
     // No subentries, so the balance list is provably complete.
-    expect(horizon.port_completeness).toEqual({ balances: "complete", as_of_ledger: 6028209 });
+    expect(horizon.port_completeness).toMatchObject({ balances: "complete", as_of_ledger: 6028209 });
+    // Same fields as the Horizon record captured a few ledgers earlier.
+    const { _links, balances: _b, last_modified_ledger: _l, last_modified_time: _t, sequence: _s, sequence_ledger: _sl, sequence_time: _st, ...stable } =
+      load("horizon/account_from.json").body;
+    const { balances: _b2, last_modified_ledger: _l2, sequence: _s2, sequence_ledger: _sl2, sequence_time: _st2, port_completeness: _p, ...ours } = horizon;
+    expect(_links).toBeDefined();
+    expect(ours).toEqual(stable);
   });
 });

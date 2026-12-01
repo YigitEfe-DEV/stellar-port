@@ -1,22 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import {
-  Asset,
-  AuthClawbackEnabledFlag,
-  AuthImmutableFlag,
-  AuthRequiredFlag,
-  AuthRevocableFlag,
-  Keypair,
-  StrKey,
-  xdr,
-} from "@stellar/stellar-sdk";
-import { formatStroops } from "./amount.js";
-import { parseSep11Asset } from "./asset.js";
-import { badRequest, notFound, PortError, problemOf } from "./errors.js";
+import { StrKey } from "@stellar/stellar-sdk";
+import { checkProviderNetwork, staticKeyProvider, type AccountDataProvider } from "./accounts/provider.js";
+import { INVALID_ACCOUNT_ID, loadAccount, type PortAccount } from "./accounts/service.js";
+import { badRequest, notFound, problemOf } from "./errors.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
-import type { HorizonAccount, HorizonBalance } from "./horizon.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
 import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
-import type { LedgerEntryResult, RpcBackend } from "./rpc.js";
+import type { RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame } from "./sse.js";
 import { parseToid } from "./toid.js";
 
@@ -31,6 +21,11 @@ export interface PortOptions {
    */
   readonly trustlineAssets?: readonly string[];
   /**
+   * Sources of account subentry keys (trustlines, data, offers, pool shares),
+   * combined with `trustlineAssets`. See accounts/provider.ts.
+   */
+  readonly accountDataProviders?: readonly AccountDataProvider[];
+  /**
    * What to do when an account has subentries Port cannot account for, so its
    * balance list may be missing trustlines. `mark` (default) answers with
    * `port_completeness.balances = "incomplete"`; `error` answers 501.
@@ -44,57 +39,33 @@ export interface PortOptions {
   readonly publicBaseUrl?: string;
 }
 
-const INVALID_ACCOUNT_ID = "Account ID must start with `G` and contain 56 alphanum characters";
-
 /** A client with the shape of the Horizon client, backed by Stellar RPC. */
 export class PortClient {
   readonly backend: RpcBackend;
   readonly options: PortOptions;
+  readonly providers: readonly AccountDataProvider[];
 
   constructor(backend: RpcBackend, options: PortOptions = {}) {
     this.backend = backend;
     this.options = options;
+    this.providers = [
+      ...(options.trustlineAssets && options.trustlineAssets.length > 0 ? [staticKeyProvider(options.trustlineAssets)] : []),
+      ...(options.accountDataProviders ?? []),
+    ];
+    for (const provider of this.providers) {
+      checkProviderNetwork(provider, options.networkPassphrase);
+    }
   }
 
   /** The account endpoints. */
   accounts() {
     return {
       /** The account with the given id. */
-      accountId: async (id: string): Promise<HorizonAccount> => {
-        if (!StrKey.isValidEd25519PublicKey(id)) {
-          throw badRequest("account_id", INVALID_ACCOUNT_ID);
-        }
-        const assets = trustlineAssets(this.options.trustlineAssets ?? []);
-        const accountId = Keypair.fromPublicKey(id).xdrPublicKey();
-        const accountKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
-        const trustlineKeys = assets.map((asset) =>
-          xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId, asset: asset.toTrustLineXDRObject() })),
-        );
-        // One request, so every entry comes from the same ledger (ADR-002 §3).
-        const result = await this.backend.getLedgerEntries(accountKey, ...trustlineKeys);
-        const byKey = new Map(result.entries.map((e) => [e.key.toXDR("base64"), e]));
-
-        const account = byKey.get(accountKey.toXDR("base64"));
-        if (!account || account.val.type !== "account") {
-          throw notFound();
-        }
-        const trustlines: Array<{ asset: Asset; entry: LedgerEntryResult }> = [];
-        assets.forEach((asset, i) => {
-          const entry = byKey.get((trustlineKeys[i] as xdr.LedgerKey).toXDR("base64"));
-          if (entry && entry.val.type === "trustline") {
-            trustlines.push({ asset, entry });
-          }
-        });
-
-        const horizon = accountFromEntry(id, account.val.account, trustlines, {
-          asOfLedger: result.latestLedger,
-          lastModifiedLedger: account.lastModifiedLedgerSeq ?? 0,
-        });
-        if (horizon.port_completeness.balances === "incomplete" && this.options.incompleteAccounts === "error") {
-          throw new PortError(501, "Incomplete Account Data");
-        }
-        return horizon;
-      },
+      accountId: (id: string): Promise<PortAccount> =>
+        loadAccount(this.backend, id, {
+          providers: this.providers,
+          ...(this.options.incompleteAccounts ? { incompleteAccounts: this.options.incompleteAccounts } : {}),
+        }),
     };
   }
 
@@ -129,105 +100,6 @@ export class PortClient {
       },
     };
   }
-}
-
-/** Trustline flags (stellar-core `TrustLineFlags`). */
-const TRUSTLINE_AUTHORIZED = 1;
-const TRUSTLINE_AUTHORIZED_TO_MAINTAIN_LIABILITIES = 2;
-const TRUSTLINE_CLAWBACK_ENABLED = 4;
-
-/** Parse the configured trustline assets; a bad entry is a configuration error. */
-function trustlineAssets(list: readonly string[]): Asset[] {
-  return list.map((text) => {
-    const parsed = parseSep11Asset(text);
-    if (!parsed || parsed.asset_type === "native") {
-      throw new Error("trustlineAssets: not an issued SEP-11 asset: " + text);
-    }
-    return new Asset(parsed.asset_code as string, parsed.asset_issuer as string);
-  });
-}
-
-function liabilitiesOf(ext: { type: string; v1?: { liabilities: { buying: bigint; selling: bigint } } }) {
-  const l = ext.type === "v1" && ext.v1 ? ext.v1.liabilities : { buying: 0n, selling: 0n };
-  return { buying_liabilities: formatStroops(BigInt(l.buying)), selling_liabilities: formatStroops(BigInt(l.selling)) };
-}
-
-/**
- * Build the account object Horizon returns from an account entry and the
- * trustlines that were found for it.
- *
- * RPC cannot enumerate trustlines. The balance list is reported `complete`
- * only when the subentry count is fully explained by the signers and the
- * trustlines that were found; otherwise it is `incomplete` (ADR-002 §4).
- */
-export function accountFromEntry(
-  id: string,
-  entry: xdr.AccountEntry,
-  trustlines: ReadonlyArray<{ asset: Asset; entry: LedgerEntryResult }>,
-  snapshot: { asOfLedger: number; lastModifiedLedger: number },
-): HorizonAccount {
-  const balances: HorizonBalance[] = [];
-  let trustlineSubentries = 0;
-  for (const { asset, entry: result } of trustlines) {
-    if (result.val.type !== "trustline") continue;
-    const tl = result.val.trustLine;
-    trustlineSubentries += 1;
-    balances.push({
-      balance: formatStroops(BigInt(tl.balance)),
-      limit: formatStroops(BigInt(tl.limit)),
-      ...liabilitiesOf(tl.ext as never),
-      last_modified_ledger: result.lastModifiedLedgerSeq ?? 0,
-      is_authorized: (tl.flags & TRUSTLINE_AUTHORIZED) !== 0,
-      is_authorized_to_maintain_liabilities: (tl.flags & TRUSTLINE_AUTHORIZED_TO_MAINTAIN_LIABILITIES) !== 0,
-      is_clawback_enabled: (tl.flags & TRUSTLINE_CLAWBACK_ENABLED) !== 0,
-      asset_type: asset.getAssetType(),
-      asset_code: asset.getCode(),
-      asset_issuer: asset.getIssuer(),
-    });
-  }
-  // Horizon lists the native balance last.
-  balances.push({
-    balance: formatStroops(BigInt(entry.balance)),
-    ...liabilitiesOf(entry.ext as never),
-    asset_type: "native",
-  });
-
-  const signers: Array<{ key: string; weight: number; type: string }> = [];
-  for (const signer of entry.signers) {
-    const key = signer.key;
-    const isEd25519 = key.type === "signerKeyTypeEd25519";
-    signers.push({
-      key: isEd25519 ? StrKey.encodeEd25519PublicKey(key.ed25519.toBytes()) : key.toXdr("base64"),
-      weight: signer.weight,
-      type: isEd25519 ? "ed25519_public_key" : "signer_key",
-    });
-  }
-
-  const subentries = Number(entry.numSubEntries);
-  const complete = subentries === entry.signers.length + trustlineSubentries;
-
-  return {
-    id,
-    account_id: id,
-    sequence: BigInt(entry.seqNum).toString(),
-    balances,
-    data: {},
-    subentry_count: subentries,
-    last_modified_ledger: snapshot.lastModifiedLedger,
-    last_modified_time: "",
-    num_signatures: signers.length,
-    signers,
-    flags: {
-      auth_required: (entry.flags & AuthRequiredFlag) !== 0,
-      auth_revocable: (entry.flags & AuthRevocableFlag) !== 0,
-      auth_immutable: (entry.flags & AuthImmutableFlag) !== 0,
-      auth_clawback_enabled: (entry.flags & AuthClawbackEnabledFlag) !== 0,
-    },
-    port_completeness: {
-      balances: complete ? "complete" : "incomplete",
-      as_of_ledger: snapshot.asOfLedger,
-    },
-  };
 }
 
 /**

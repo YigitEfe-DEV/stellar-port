@@ -88,7 +88,15 @@ describe("accounts().accountId", () => {
       { balance: "2.5000000", buying_liabilities: "0.0000000", selling_liabilities: "0.0000000", asset_type: "native" },
     ]);
     expect(account.last_modified_ledger).toBe(900);
-    expect(account.port_completeness).toEqual({ balances: "complete", as_of_ledger: 1000 });
+    expect(account.port_completeness).toEqual({
+      balances: "complete",
+      data: "complete",
+      as_of_ledger: 1000,
+      subentries: { total: 0, accounted: 0 },
+      providers: [],
+      // The mock backend has no getLedgers, so the close time is unknown.
+      unavailable_fields: ["last_modified_time"],
+    });
   });
 
   it("lists configured trustlines before native and reads them in one request (D9)", async () => {
@@ -106,9 +114,10 @@ describe("accounts().accountId", () => {
       asset_code: "USDC",
       asset_issuer: ISSUER,
       is_authorized: true,
-      is_authorized_to_maintain_liabilities: false,
-      is_clawback_enabled: false,
+      // Authorized implies authorized to maintain liabilities (week 05 fix).
+      is_authorized_to_maintain_liabilities: true,
     });
+    expect(account.balances[0]).not.toHaveProperty("is_clawback_enabled");
     expect(account.balances[1]?.asset_type).toBe("native");
     expect(account.port_completeness.balances).toBe("complete");
   });
@@ -143,8 +152,8 @@ describe("accounts().accountId", () => {
   });
 
   it("rejects a misconfigured trustline asset", async () => {
-    const client = new PortClient(backend([accountEntry(0)]), { trustlineAssets: ["native"] });
-    await expect(client.accounts().accountId(ACCOUNT.publicKey())).rejects.toThrow(/trustlineAssets/);
+    // A configuration error, raised when the client is built.
+    expect(() => new PortClient(backend([accountEntry(0)]), { trustlineAssets: ["native"] })).toThrow(/trustlineAssets/);
   });
 });
 

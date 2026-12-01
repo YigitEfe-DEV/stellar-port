@@ -12,46 +12,6 @@ import { operationToid } from "./toid.js";
  * speak the Horizon protocol.
  */
 
-export interface HorizonBalance {
-  readonly asset_type: string;
-  readonly asset_code?: string;
-  readonly asset_issuer?: string;
-  readonly balance: string;
-  readonly limit?: string;
-  readonly buying_liabilities?: string;
-  readonly selling_liabilities?: string;
-  readonly is_authorized?: boolean;
-  readonly is_authorized_to_maintain_liabilities?: boolean;
-  readonly is_clawback_enabled?: boolean;
-  readonly last_modified_ledger?: number;
-  readonly sponsor?: string;
-}
-
-export interface HorizonAccount {
-  readonly id: string;
-  readonly account_id: string;
-  readonly sequence: string;
-  readonly balances: readonly HorizonBalance[];
-  readonly data: Readonly<Record<string, string>>;
-  readonly subentry_count: number;
-  readonly last_modified_ledger: number;
-  readonly last_modified_time: string;
-  readonly num_signatures: number;
-  readonly signers: ReadonlyArray<{ readonly key: string; readonly weight: number; readonly type: string }>;
-  readonly flags: Readonly<Record<string, boolean>>;
-  readonly liabilities?: ReadonlyArray<{ readonly type: string; readonly asset_type: string; readonly amount: string }>;
-  readonly sponsor?: string;
-  /**
-   * Port extension, not in Horizon. `balances` is `incomplete` when the
-   * account has subentries Port could not identify, so trustlines may be
-   * missing from the list. `as_of_ledger` is the ledger every field was read at.
-   */
-  readonly port_completeness: {
-    readonly balances: "complete" | "incomplete";
-    readonly as_of_ledger: number;
-  };
-}
-
 /** A payment, in the shape Horizon returns it. */
 export interface HorizonPayment {
   readonly id: string;
