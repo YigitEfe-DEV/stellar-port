@@ -81,15 +81,13 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 
 | Item | Detail |
 | --- | --- |
-| RPC methods | `getLedgerEntries` (account key, trustline keys, data keys) |
-| Horizon fields | `id`, `account_id`, `sequence`, `sequence_ledger`, `sequence_time`, `subentry_count`, `num_sponsoring`, `num_sponsored`, `last_modified_ledger`, `last_modified_time`, `thresholds`, `flags`, `balances[]`, `signers[]`, `data`, `paging_token`, `_links` |
-| Hard dependency | Trustline and data-entry **enumeration**: RPC can only fetch keys you already know. Needs an `AccountDataProvider` with completeness + as-of ledger (week 05). |
-| Mapping | Balance and liabilities: stroops → 7-decimal string; flags, thresholds, signers from `AccountEntry` + ext v1/v2/v3 |
-| Known incompatibility | Without a provider: route serves a documented sub-profile (`balances` limited to native + caller-named trustlines, flagged `incomplete`), never a silent full response |
-| Errors | Malformed id → 400 (fixture `error_bad_account_id`); missing → 404 (fixture `error_account_not_found`) |
-| Evidence | `horizon/account_from`, `rpc/getLedgerEntries_account_from` |
-| Status | `partial`: native and configured-asset trustline balances, liabilities, `port_completeness` marker, 400/404. Missing: data entries, sponsorship, thresholds, `sequence_ledger`/`sequence_time`, `last_modified_time` |
-| Current code | D4, D9–D11 fixed |
+| RPC methods | `getLedgerEntries` (account, trustline, pool-share, data and offer keys; ≤200 per call, one ledger), `getLedgers` (close time of `last_modified_ledger`) |
+| Horizon fields | `id`, `account_id`, `sequence`, `sequence_ledger`, `sequence_time`, `subentry_count`, `inflation_destination`, `home_domain`, `last_modified_ledger`, `last_modified_time`, `thresholds`, `flags`, `balances[]`, `signers[]`, `data`, `num_sponsoring`, `num_sponsored`, `sponsor`, `paging_token`, `_links` — all produced |
+| Key enumeration | `AccountDataProvider` (ADR-003): `static`, `horizon-temporary`, `ledger-meta-index` |
+| Completeness | `numSubEntries` = signers + trustlines + data + offers + 2×pool shares; `port_completeness` extension (`balances`, `data`, `as_of_ledger`, `subentries`, `providers`, `failed_providers`, `unavailable_fields`) |
+| Errors | Malformed id → 400 (fixture `error_bad_account_id`); missing → 404; inconsistent multi-call snapshot → 503; incomplete in error mode → 501 |
+| Status | `supported` with `horizon-temporary` (six live accounts byte-identical); `partial` with `ledger-meta-index` alone (accounts untouched since ingestion start are `incomplete`) |
+| Evidence | `horizon/account_from`, `rpc/getLedgerEntries_account_from`, live comparison in [inventory.md](inventory.md) week 05 |
 
 ## P2
 

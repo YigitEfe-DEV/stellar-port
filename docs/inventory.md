@@ -190,3 +190,51 @@ horizon-testnet with links.
 
 Not batched: a sweep spanning several ledgers. With ~12 transactions per
 testnet ledger it would carry many unneeded envelopes and their metadata.
+
+## Week 05 status (2026-12-02): account state and trustlines
+
+Design in [ADR-003](adr/ADR-003-account-key-providers.md): providers list
+subentry keys, RPC supplies every value, `numSubEntries` decides completeness.
+
+| Piece | What it does | Guarded by |
+| --- | --- | --- |
+| `accounts/provider.ts` | Provider contract, static provider, union that degrades on failure, network check | `account-provider.test.ts` |
+| `accounts/snapshot.ts` | Account + trustlines + pool shares + data + offers in ≤200-key calls of one ledger; retries, then 503, rather than mixing ledgers | `account-snapshot.test.ts` |
+| `accounts/record.ts` | Every Horizon account field, Horizon field presence and order | `account-record.test.ts`, fixture test |
+| `accounts/completeness.ts` | Signers + trustlines + data + offers + 2×pool shares = `numSubEntries` | `account-completeness.test.ts` |
+| `accounts/horizon-provider.ts` | `horizon-temporary` keys; same-origin links only; offer cap | `horizon-provider.test.ts` |
+| `accounts/meta-index.ts` | Keys from `getLedgers` metadata; in-memory store; gap refusal | `meta-index.test.ts` (real ledger fixture) |
+
+RPC facts verified (RPC 30.0.1): `getLedgerEntries` takes at most 200 keys
+("key count (201) exceeds maximum supported (200)"); the raw response carries
+`extXdr` with the sponsoring account, which the SDK's parsed call drops.
+
+Horizon facts verified (horizon-testnet, 2026-12-02): signers list the master
+key last, even at weight 0; trustlines are ordered by asset code
+case-insensitively (`BTC, ETH, LTC, mZAR, mZMW, USDC`); `sponsor` follows the
+liabilities; `is_clawback_enabled`, `sequence_ledger`, `sequence_time` and
+`sponsor` are omitted when unset; there is no `num_signatures` field.
+
+Live parity, `horizon-temporary` keys + RPC values, whole body compared:
+
+| Account | Shape | Result |
+| --- | --- | --- |
+| `GDAZRQ2F…` | multisig, sponsored signer, sponsored trustline | identical, complete 2/2 |
+| `GDUFELVZ…` | data entries, 1 000 subentries (5 snapshot calls) | identical, complete 1000/1000 |
+| `GCDY2FDY…` | sponsored trustline | identical, complete 1/1 |
+| `GBGXTNSL…` | 6 trustlines with clawback, 20 offers | identical, complete 26/26 |
+| `GB4MMSZ5…` | 4 trustlines, mixed alphanum4/12 | identical, complete 4/4 |
+| `GATG2FX6…` | no subentries | identical, complete 0/0 |
+
+`ledger-meta-index` alone, 41 ledgers ingested (4.5 s): 10 of 12 touched
+accounts complete, 2 correctly incomplete (subentries older than the
+ingestion start), no key absent from Horizon.
+
+Fixed on the way: `is_authorized_to_maintain_liabilities` ignored the
+authorized flag; the record carried a non-Horizon `num_signatures`;
+`last_modified_time` was always empty (now from `getLedgers`, or listed in
+`unavailable_fields` outside the RPC window).
+
+Open: durable store and backfill for the index (week 07); pool-share
+balances have no live parity sample yet (shape from the XDR and Horizon
+docs); Hubble bootstrap to evaluate with Person 3.

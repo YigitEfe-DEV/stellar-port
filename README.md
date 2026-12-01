@@ -7,9 +7,9 @@ has to move.
 > **Status: pre-alpha, do not use with real funds.** Payments (successful `payment`
 > operations, with HAL links and paging) and account balances now match Horizon
 > on testnet, but most record types and history beyond the RPC window are
-> missing. RPC cannot list trustlines:
-> pass `--trustline-asset CODE:ISSUER` and read `port_completeness` on account
-> responses. See [docs/inventory.md](docs/inventory.md) for the defect list,
+> missing. RPC cannot list trustlines: enable an account key provider
+> (`--account-keys-horizon <url>`, `--account-keys-meta-index`) and read
+> `port_completeness` on account responses ([ADR-003](docs/adr/ADR-003-account-key-providers.md)). See [docs/inventory.md](docs/inventory.md) for the defect list,
 > [docs/endpoint-matrix.md](docs/endpoint-matrix.md) for the supported profile and
 > [docs/adr/](docs/adr/) for the design decisions.
 
