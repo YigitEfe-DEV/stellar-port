@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/operations/25890951918534657"
+  },
+  "status": 200,
+  "body": {
+    "_links": {
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/operations/25890951918534657"
+      },
+      "transaction": {
+        "href": "https://horizon-testnet.stellar.org/transactions/bc35f90a881215c375c05fea39dd4cf871c9532181fd09cdc4cd8c4763305a21"
+      },
+      "effects": {
+        "href": "https://horizon-testnet.stellar.org/operations/25890951918534657/effects"
+      },
+      "succeeds": {
+        "href": "https://horizon-testnet.stellar.org/effects?order=desc&cursor=25890951918534657"
+      },
+      "precedes": {
+        "href": "https://horizon-testnet.stellar.org/effects?order=asc&cursor=25890951918534657"
+      }
+    },
+    "id": "25890951918534657",
+    "paging_token": "25890951918534657",
+    "transaction_successful": true,
+    "source_account": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+    "type": "invoke_host_function",
+    "type_i": 24,
+    "created_at": "2026-12-01T22:38:01Z",
+    "transaction_hash": "bc35f90a881215c375c05fea39dd4cf871c9532181fd09cdc4cd8c4763305a21",
+    "function": "HostFunctionTypeHostFunctionTypeInvokeContract",
+    "parameters": [
+      {
+        "value": "AAAAEgAAAAEw8EBqbZh4gmqnRw3r9RnrGSKq/Q1bT0DsqZFQs10Pcw==",
+        "type": "Address"
+      },
+      {
+        "value": "AAAADwAAAA1yZXBsYWNlX2JhdGNoAAAA",
+        "type": "Sym"
+      },
+      {
+        "value": "AAAAEgAAAAAAAAAAw3BztA207dD6ilwnBvExGIf3/OxhFDc51Y6iCOdSqWE=",
+        "type": "Address"
+      },
+      {
+        "value": "AAAAAwAAAAA=",
+        "type": "U32"
+      },
+      {
+        "value": "AAAAEAAAAAEAAAAIAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAABAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP0QAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAABkAAAAPAAAABHRpY2sAAAADAAAwaAAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAQAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD9IAAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAAAlAAAADwAAAAR0aWNrAAAAAwAAMGIAAAARAAAAAQAAAAQAAAAPAAAABmlzX2JpZAAAAAAAAAAAAAEAAAAPAAAABW5vbmNlAAAAAAAABQAAAaCNCg/TAAAADwAAAAhxdHlfbG90cwAAAAUAAAAAAAAAMQAAAA8AAAAEdGljawAAAAMAADBcAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAABAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP1AAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAAD0AAAAPAAAABHRpY2sAAAADAAAwVgAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAQAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD9UAAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAABJAAAADwAAAAR0aWNrAAAAAwAAME8AAAARAAAAAQAAAAQAAAAPAAAABmlzX2JpZAAAAAAAAAAAAAEAAAAPAAAABW5vbmNlAAAAAAAABQAAAaCNCg/WAAAADwAAAAhxdHlfbG90cwAAAAUAAAAAAAAAVQAAAA8AAAAEdGljawAAAAMAADBJAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAABAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP1wAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAAGEAAAAPAAAABHRpY2sAAAADAAAwQwAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAQAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD9gAAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAABtAAAADwAAAAR0aWNrAAAAAwAAMD0=",
+        "type": "Vec"
+      }
+    ],
+    "address": "",
+    "salt": "",
+    "asset_balance_changes": [
+      {
+        "asset_type": "credit_alphanum4",
+        "asset_code": "USDC",
+        "asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "type": "transfer",
+        "from": "CAYPAQDKNWMHRATKU5DQ327VDHVRSIVK7UGVWT2A5SUZCUFTLUHXH2JA",
+        "to": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+        "amount": "664.2361000"
+      },
+      {
+        "asset_type": "native",
+        "type": "transfer",
+        "from": "CAYPAQDKNWMHRATKU5DQ327VDHVRSIVK7UGVWT2A5SUZCUFTLUHXH2JA",
+        "to": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+        "amount": "10.0000000"
+      },
+      {
+        "asset_type": "credit_alphanum4",
+        "asset_code": "USDC",
+        "asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "type": "transfer",
+        "from": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+        "to": "CAYPAQDKNWMHRATKU5DQ327VDHVRSIVK7UGVWT2A5SUZCUFTLUHXH2JA",
+        "amount": "662.7468000"
+      }
+    ]
+  }
+}

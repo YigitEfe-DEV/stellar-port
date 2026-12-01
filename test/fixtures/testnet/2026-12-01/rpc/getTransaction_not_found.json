@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "getTransaction",
+    "params": {
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "result": {
+      "latestLedger": 6028208,
+      "latestLedgerCloseTime": "1796164686",
+      "oldestLedger": 5907249,
+      "oldestLedgerCloseTime": "1795559887",
+      "status": "NOT_FOUND",
+      "txHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "applicationOrder": 0,
+      "feeBump": false,
+      "events": {},
+      "ledger": 0,
+      "createdAt": "0"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+# Port inventory — week 01
+
+Status of `packages/port` at commit `0ef535d`, checked against live testnet
+responses captured on 2026-12-01 (`test/fixtures/testnet/2026-12-01/`).
+
+Environment of the capture:
+
+| Component | Version |
+| --- | --- |
+| Stellar RPC (soroban-testnet.stellar.org) | `30.0.1-6b6ec60c`, captive core `stellar-core 30.0.0`, protocol 30 |
+| Horizon (horizon-testnet.stellar.org) | `30.0.1-6f7cff39`, protocol 30 |
+| RPC retention window | 120 960 ledgers (about 7 days), `oldestLedger` 5 907 248 |
+| `@stellar/stellar-sdk` | 17.4.0 (lockfile) |
+| Node.js | 22.23.1 local, 22 in CI |
+
+## What works
+
+| Feature | Evidence |
+| --- | --- |
+| Build and typecheck of `src/` | `npm run build` clean |
+| Unit tests | 15 tests pass (`codemod`, `horizon`, `sse`) — all on synthetic events |
+| SSE frame formatting | `formatSseFrame` emits `id`, `event`, multi-line `data` |
+| Codemod | Rewrites the `Horizon` import and `new Horizon.Server(...)` textually |
+| `RpcBackend` seam | Small interface, allows tests without a node |
+
+## README claims that do not hold against real data
+
+Each item is a defect, not a missing feature: the code returns a wrong answer
+instead of an error.
+
+| # | Claim / area | What happens on testnet | Location | Severity |
+| --- | --- | --- | --- | --- |
+| D1 | Payment feed built from CAP-67 | `amountOf` expects a map value. Real `transfer` events carry a bare `i128` (map only when a muxed id is present). Every real transfer is dropped. | `src/horizon.ts:198` | P0 |
+| D2 | Payment feed filter | `/payments` list asks for `type: "system"`. CAP-67 events are `type: "contract"`, emitted by the asset's SAC. The page is always empty. | `src/server.ts:74-79` | P0 |
+| D3 | Amounts | Amount returned in stroops (`"10000000"`); Horizon returns `"1.0000000"` for the same payment. Off by 10^7. | `src/horizon.ts:198-212` | P0, financial |
+| D4 | Native balance | Same unit error on `/accounts/{id}`: stroops instead of 7-decimal string. | `src/server.ts:97` | P0, financial |
+| D5 | Transaction hash | Reads `event.transactionHash`; RPC and SDK 17 return `txHash`. Hash is always `""`. | `src/horizon.ts:185`, `src/rpc.ts:43` | P0 |
+| D6 | Asset of a transfer | Reads `asset` from the value map. CAP-67 puts the SEP-11 asset string in `topic[3]`. Issued assets are reported as `native`. | `src/horizon.ts:176` | P0, financial |
+| D7 | Event classification | `mint`, `burn`, `clawback` are emitted as payments; `mint` has `to` at `topic[1]`, so mints are dropped or mis-attributed. `fee` is correctly ignored only by accident. | `src/horizon.ts:84,161-172` | P0 |
+| D8 | Paging token | `ledger-tx-op` string. Horizon uses the operation TOID (`25890939033620481`). SDK cursors from Horizon are not accepted and vice versa. | `src/horizon.ts:177` | P0 |
+| D9 | Trustlines | Account returns only the native balance. An account with trustlines looks like it has none. Roadmap forbids presenting missing data as an empty list. | `src/server.ts:94-101` | P0, financial |
+| D10 | Liabilities | Hard-coded `"0"`. | `src/server.ts:98-99` | P1, financial |
+| D11 | `last_modified_ledger` | Always `0` and `""`. | `src/server.ts:50` | P1 |
+| D12 | `GET /` | Calls `getEvents` without `startLedger` (rejected by RPC); hard-codes protocol 30; never reads `getNetwork`/`getVersionInfo`. | `src/server.ts:160-166` | P0 |
+| D13 | `/payments` | Always SSE regardless of `Accept`; never terminates; starts at ledger 0 (outside retention → error loop). | `src/server.ts:174-183` | P0 |
+| D14 | `/accounts/{id}/payments` | Plain JSON array, no HAL envelope, no `limit`/`order`/`cursor`; filters an unbounded in-memory list. | `src/server.ts:194-202` | P0 |
+| D15 | `/transactions/{hash}` | Returns the raw RPC object, not a Horizon transaction record. | `src/server.ts:208` | P1 |
+| D16 | Errors | Only 404/500; no 400 for bad `cursor`/`limit`/`order`/account id; error body lacks `detail`/`extras` used by Horizon. | `src/server.ts:137-147` | P1 |
+| D17 | Stream errors | Any RPC error is swallowed and retried forever; a pruned cursor never surfaces. | `src/sse.ts:73-79` | P0 |
+| D18 | Host header | Not yet used, but no public base URL config exists for HAL links. | — | P1 |
+
+## Facts verified on the wire (2026-12-01)
+
+* `getEvents` result keys: `events, cursor, latestLedger, oldestLedger, latestLedgerCloseTime, oldestLedgerCloseTime`.
+* Event keys: `type, ledger, ledgerClosedAt, contractId, id, operationIndex, transactionIndex, txHash, topic, value`. No `inSuccessfulContractCall` (deprecated in SDK 17).
+* Native `transfer`: `topic = [sym "transfer", G-from, G-to, str "native"]`, `value = i128 stroops`, `contractId` = native SAC `CDLZFC3S…CYSC`.
+* `fee` event: `topic = [sym "fee", G-from]`, `value = i128`. Not a payment.
+* Event id `0025890939033620480-0000000000` = zero-padded TOID of (ledger, tx order, op 0) + event index. The Horizon payment for the same operation has paging token `25890939033620481` (operation index 1-based in TOID). Mapping holds for one sample; must be verified on multi-op transactions before relying on it.
+* A start ledger below `oldestLedger` returns JSON-RPC `-32600` "startLedger must be within the ledger range".
+* Horizon `/payments` also lists `create_account`, `account_merge`, `path_payment_*` and `invoke_host_function` records (32 of the latest 50 on testnet were `invoke_host_function`).
+* Horizon errors: `type` = `https://stellar.org/horizon-errors/{not_found|bad_request}`, `title` = `Resource Missing` / `Bad Request`.
+
+## Unknown / not yet verified
+
+* RPC v2 methods and paging behaviour — not observed on the public testnet node; treat as unavailable.
+* `getEvents` on a node without CAP-67 unified events enabled.
+* CAP-67 shape for muxed destinations, `mint`/`burn`/`clawback` on issued assets, and Soroban custom tokens — fixtures needed (week 06).
+* Whether failed transactions emit any asset event (Horizon lists them with `include_failed=true`).

@@ -1,0 +1,111 @@
+# Endpoint matrix — Payments / Wallet profile
+
+Version 0 (week 01). Source of truth for what Port claims to support. A row
+moves to **supported** only when its fields pass against the paired fixtures in
+`test/fixtures/` and Person 2's independent parity run.
+
+Status values: `supported` · `partial` · `experimental` · `unsupported` · `planned`.
+Today every row is `planned`: the current code has defects listed in
+[inventory.md](inventory.md) and none of the rows meets the acceptance bar.
+
+Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json`.
+
+## Shared query semantics (all list endpoints)
+
+| Aspect | Horizon behaviour | Port plan | Open question |
+| --- | --- | --- | --- |
+| `limit` | 1..200, default 10; `201` → 400 `bad_request` (fixture `error_limit_too_large`) | Same bounds, same error | — |
+| `order` | `asc` / `desc`; other → 400 (fixture `error_bad_order`) | Same | — |
+| `cursor` | Decimal TOID string; `now` for streams; garbage → 400 (fixture `error_bad_cursor`) | Opaque string codec; Horizon TOID accepted where mappable; never parsed through JS `Number` | TOID ↔ RPC cursor mapping proven for one sample only |
+| HAL envelope | `_links.{self,next,prev}`, `_embedded.records[]` | Shared builder (week 03) | Public base URL config, never `Host` header |
+| SSE | `Accept: text/event-stream` switches a list endpoint to streaming; `Last-Event-ID` / `cursor` resume | Same contract (week 09) | Precedence of `Last-Event-ID` vs `cursor` to verify |
+| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | Same classes + `coverage_gap`, `unsupported_endpoint`, `upstream_unavailable` (documented, 4xx/5xx) | Exact Horizon status for rate limit (429) to capture |
+| History | Full history (`history_elder_ledger` 128 on testnet) | RPC window only (~120 960 ledgers) unless a verified history provider is configured; outside → explicit coverage error | Provider choice (week 05/07) |
+
+## P0
+
+### `GET /` — root
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `getNetwork` (passphrase, protocol), `getVersionInfo` (version, core version, protocol), `getHealth` (latest/oldest ledger, retention), `getLatestLedger` |
+| Horizon fields | `horizon_version`, `core_version`, `ingest_latest_ledger`, `history_latest_ledger`, `history_latest_ledger_closed_at`, `history_elder_ledger`, `core_latest_ledger`, `network_passphrase`, `current_protocol_version`, `supported_protocol_version`, `core_supported_protocol_version`, `_links` |
+| Mapping | `history_elder_ledger` = RPC `oldestLedger` (not Horizon's 128); `horizon_version` = `port-<semver>`; add `port_capabilities` extension object |
+| Known incompatibility | Elder ledger differs from Horizon by design; clients that assume full history must read it |
+| Errors | RPC down → 503 `upstream_unavailable` |
+| Evidence | `horizon/root`, `rpc/getNetwork`, `rpc/getVersionInfo`, `rpc/getHealth` |
+| Current code | D12 |
+
+### `GET /payments` and `GET /accounts/{id}/payments` (REST + SSE)
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `getEvents` with `type: "contract"`, topic filters `transfer`/`mint`/`burn`/`clawback`; `getTransactions` for `transaction_successful`, `source_account`, op type; account filter = topic filter on `topic[1]` / `topic[2]` |
+| Horizon fields (`payment`) | `id`, `paging_token`, `transaction_successful`, `source_account`, `type`, `type_i`, `created_at`, `transaction_hash`, `asset_type`, `asset_code`, `asset_issuer`, `from`, `to`, `amount`, `_links` |
+| Other record types in Horizon `/payments` | `create_account` (`funder`, `account`, `starting_balance`), `account_merge` (`account`, `into`), `path_payment_strict_*` (`source_*`, `path`), `invoke_host_function` (`asset_balance_changes`) |
+| Sort / filter | `order`, `cursor`, `limit`, `include_failed`, `join=transactions` |
+| Mapping rules | Amount: i128 stroops → 7-decimal string, exact (bigint). Asset: SEP-11 string in `topic[3]` → `asset_type`/`asset_code`/`asset_issuer`. Hash: `txHash`. Paging token: operation TOID (hypothesis: event TOID prefix + op index + 1). Classic `/payments` only for classic operation semantics; SAC/Soroban movements go to the extended feed (ADR-001). |
+| Known incompatibility | `create_account`, `account_merge`, `path_payment` details (`path`, `source_amount`) are not derivable from events alone → need `getTransactions` + XDR decode (week 06) or are reported unsupported. `fee` events never become payments. |
+| Coverage | RPC retention only. Cursor older than `oldestLedger` → explicit coverage error (RPC returns `-32600`; fixture `rpc/getEvents_pruned`) |
+| Evidence | `horizon/payment_anchor_page`, `horizon/payments_in_ledger`, `horizon/account_from_payments`, `rpc/getEvents_anchor_ledger`, `rpc/getEvents_transfer_only` |
+| Current code | D1–D3, D5–D8, D13, D14, D17 |
+
+## P1
+
+### `GET /transactions/{hash}` and `GET /transactions`
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `getTransaction` (single, `status` SUCCESS/FAILED/NOT_FOUND), `getTransactions` (list by ledger range, `pagination.cursor`) |
+| Horizon fields | `id`, `paging_token`, `successful`, `hash`, `ledger`, `created_at`, `source_account`, `source_account_sequence`, `fee_account`, `fee_charged`, `max_fee`, `operation_count`, `envelope_xdr`, `result_xdr`, `fee_meta_xdr`, `memo_type`, `memo`, `signatures`, `preconditions`, `_links` |
+| Mapping | Decode `envelopeXdr` for source, sequence, max fee, ops, memo, signatures, preconditions; `resultXdr` for `fee_charged`, success; `feeBump` for `fee_account`; `applicationOrder` for TOID |
+| Known incompatibility | `fee_meta_xdr` vs RPC `resultMetaXdr` — format to confirm; `result_meta_xdr` removed from Horizon; NOT_FOUND inside vs outside retention must give different errors |
+| Errors | Unknown hash in window → 404; hash outside window → cannot be distinguished by RPC alone → `coverage_gap` note in 404 `extras` |
+| Evidence | `horizon/transaction_anchor`, `horizon/transactions_in_ledger`, `horizon/error_tx_not_found`, `rpc/getTransaction_anchor`, `rpc/getTransactions_anchor`, `rpc/getTransaction_not_found` |
+| Current code | D15 |
+
+### `GET /ledgers/{sequence}` and `GET /ledgers`
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `getLedgers` (`hash`, `sequence`, `ledgerCloseTime`, `headerXdr`, `metadataXdr`) |
+| Horizon fields | `id`, `paging_token`, `hash`, `prev_hash`, `sequence`, `successful_transaction_count`, `failed_transaction_count`, `operation_count`, `tx_set_operation_count`, `closed_at`, `total_coins`, `fee_pool`, `base_fee_in_stroops`, `base_reserve_in_stroops`, `max_tx_set_size`, `protocol_version`, `header_xdr`, `_links` |
+| Mapping | Header XDR → prev hash, coins, fee pool, base fee/reserve, max tx set size, protocol. Counts from `metadataXdr` (tx results) |
+| Known incompatibility | Deep history only on data-lake-backed providers; public SDF testnet RPC is bounded by `oldestLedger` |
+| Evidence | `horizon/ledger_anchor`, `horizon/ledgers_page_asc`, `rpc/getLedgers_anchor` |
+| Current code | Not implemented |
+
+### `GET /accounts/{id}`
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `getLedgerEntries` (account key, trustline keys, data keys) |
+| Horizon fields | `id`, `account_id`, `sequence`, `sequence_ledger`, `sequence_time`, `subentry_count`, `num_sponsoring`, `num_sponsored`, `last_modified_ledger`, `last_modified_time`, `thresholds`, `flags`, `balances[]`, `signers[]`, `data`, `paging_token`, `_links` |
+| Hard dependency | Trustline and data-entry **enumeration**: RPC can only fetch keys you already know. Needs an `AccountDataProvider` with completeness + as-of ledger (week 05). |
+| Mapping | Balance and liabilities: stroops → 7-decimal string; flags, thresholds, signers from `AccountEntry` + ext v1/v2/v3 |
+| Known incompatibility | Without a provider: route serves a documented sub-profile (`balances` limited to native + caller-named trustlines, flagged `incomplete`), never a silent full response |
+| Errors | Malformed id → 400 (fixture `error_bad_account_id`); missing → 404 (fixture `error_account_not_found`) |
+| Evidence | `horizon/account_from`, `rpc/getLedgerEntries_account_from` |
+| Current code | D4, D9–D11 |
+
+## P2
+
+### `POST /transactions`
+
+| Item | Detail |
+| --- | --- |
+| RPC methods | `sendTransaction` (PENDING / DUPLICATE / TRY_AGAIN_LATER / ERROR), then `getTransaction` polling |
+| Horizon behaviour | Synchronous: waits for inclusion, returns transaction record or 400 `transaction_failed` with `extras.result_codes`; 504 on timeout |
+| Plan | Feature flag, off by default; signed envelope only; network check; never auto-resubmit on ambiguous result; status lookup by hash |
+| Evidence | none yet (no write fixtures by policy; offline replay with Person 2) |
+| Current code | Not implemented |
+
+## Out of profile (return documented `unsupported_endpoint`)
+
+`/offers`, `/trades`, `/effects`, `/operations` (except as `_links` targets), `/liquidity_pools`, `/claimable_balances`, `/assets`, `/order_book`, `/paths/*`, `/fee_stats` (candidate: `getFeeStats`, unscheduled).
+
+## Extended feed (not Horizon)
+
+`GET /port/movements` — CAP-67 normalized asset movements, including SAC and
+Soroban token transfers, `mint`, `burn`, `clawback`, with provenance (event id,
+contract id, tx hash). Opt-in; never mixed into classic `/payments` (ADR-001).

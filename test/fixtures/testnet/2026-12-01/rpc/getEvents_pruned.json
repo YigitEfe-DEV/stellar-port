@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "getEvents",
+    "params": {
+      "startLedger": 5906248,
+      "filters": []
+    }
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 12,
+    "error": {
+      "code": -32600,
+      "message": "startLedger must be within the ledger range: 5907250 - 6028209"
+    }
+  }
+}
