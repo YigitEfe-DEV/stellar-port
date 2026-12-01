@@ -22,5 +22,7 @@ export * from "./accounts/snapshot.js";
 export * from "./accounts/record.js";
 export * from "./accounts/completeness.js";
 export * from "./accounts/service.js";
+export * from "./accounts/horizon-provider.js";
+export * from "./accounts/meta-index.js";
 export * from "./server.js";
 export * from "./codemod/index.js";
