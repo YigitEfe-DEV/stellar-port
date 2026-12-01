@@ -15,8 +15,8 @@ export interface RpcBackend {
   }>;
   /** The ledger entry of an account, when it exists. */
   getAccountEntry(address: string): Promise<xdr.AccountEntry | null>;
-  /** The latest ledger the node has ingested. */
-  getLatestLedger(): Promise<{ sequence: number }>;
+  /** The ledger range the node retains. */
+  getHealth(): Promise<{ latestLedger: number; oldestLedger: number }>;
   /** A page of events. */
   getEvents(request: {
     filters: ReadonlyArray<EventFilter>;
@@ -97,7 +97,7 @@ export function sdkRpcBackend(server: {
     latestLedgerCloseTimestamp?: string;
   }>;
   getAccountEntry(address: string): Promise<xdr.AccountEntry | null>;
-  getLatestLedger(): Promise<{ sequence: number }>;
+  getHealth(): Promise<{ latestLedger: number; oldestLedger: number }>;
   getEvents(request: unknown): Promise<{
     events: ReadonlyArray<RpcEvent>;
     cursor: string;
@@ -109,7 +109,7 @@ export function sdkRpcBackend(server: {
   return {
     getLedgerEntries: (...keys) => server.getLedgerEntries(...keys),
     getAccountEntry: (address) => server.getAccountEntry(address),
-    getLatestLedger: () => server.getLatestLedger(),
+    getHealth: () => server.getHealth(),
     getEvents: (request) => server.getEvents(request) as Promise<never>,
     getTransaction: (hash) => server.getTransaction(hash) as Promise<RpcTransaction>,
   };

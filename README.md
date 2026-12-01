@@ -5,8 +5,9 @@ two protocols do not match, so this is the piece in between for an application t
 has to move.
 
 > **Status: pre-alpha, do not use with real funds.** Payments (successful `payment`
-> operations) and account balances now match Horizon on testnet, but paging, HAL
-> links and most record types are still missing. RPC cannot list trustlines:
+> operations, with HAL links and paging) and account balances now match Horizon
+> on testnet, but most record types and history beyond the RPC window are
+> missing. RPC cannot list trustlines:
 > pass `--trustline-asset CODE:ISSUER` and read `port_completeness` on account
 > responses. See [docs/inventory.md](docs/inventory.md) for the defect list,
 > [docs/endpoint-matrix.md](docs/endpoint-matrix.md) for the supported profile and
@@ -30,14 +31,16 @@ import { rpc } from "@stellar/stellar-sdk";
 import { PortClient, createPortServer, sdkRpcBackend } from "@stellar-forge/port";
 
 const client = new PortClient(sdkRpcBackend(new rpc.Server("https://soroban-testnet.stellar.org")));
-createPortServer(client).listen(3000);
+// Every HAL link is built from publicBaseUrl, never from the Host header.
+createPortServer(client, { publicBaseUrl: "http://localhost:3000" }).listen(3000);
 ```
 
 ## The command line
 
 ```
 # serve the Horizon compatible API
-sf-port serve --rpc https://soroban-testnet.stellar.org --port 3000
+sf-port serve --rpc https://soroban-testnet.stellar.org --port 3000 \
+  --public-url https://port.example.com
 
 # migrate a source file from the Horizon client
 sf-port codemod src/horizon-client.ts --write

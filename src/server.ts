@@ -11,10 +11,14 @@ import {
 } from "@stellar/stellar-sdk";
 import { formatStroops } from "./amount.js";
 import { parseSep11Asset } from "./asset.js";
-import type { HorizonAccount, HorizonBalance, HorizonPayment } from "./horizon.js";
-import { resolvePayments, transferFilters } from "./payments.js";
+import { badRequest, notFound, PortError, problemOf } from "./errors.js";
+import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
+import type { HorizonAccount, HorizonBalance } from "./horizon.js";
+import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
+import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { LedgerEntryResult, RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame } from "./sse.js";
+import { parseToid } from "./toid.js";
 
 /** The options of the bridge. */
 export interface PortOptions {
@@ -32,18 +36,15 @@ export interface PortOptions {
    * `port_completeness.balances = "incomplete"`; `error` answers 501.
    */
   readonly incompleteAccounts?: "mark" | "error";
+  /**
+   * The public URL clients reach the bridge at, e.g. `https://port.example.com`.
+   * Every HAL link is built from it; the request `Host` header is never used.
+   * Required by createPortServer.
+   */
+  readonly publicBaseUrl?: string;
 }
 
-/** An error with the status code the bridge answers with. */
-export class PortError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "PortError";
-  }
-}
+const INVALID_ACCOUNT_ID = "Account ID must start with `G` and contain 56 alphanum characters";
 
 /** A client with the shape of the Horizon client, backed by Stellar RPC. */
 export class PortClient {
@@ -61,7 +62,7 @@ export class PortClient {
       /** The account with the given id. */
       accountId: async (id: string): Promise<HorizonAccount> => {
         if (!StrKey.isValidEd25519PublicKey(id)) {
-          throw new PortError(400, "Bad Request");
+          throw badRequest("account_id", INVALID_ACCOUNT_ID);
         }
         const assets = trustlineAssets(this.options.trustlineAssets ?? []);
         const accountId = Keypair.fromPublicKey(id).xdrPublicKey();
@@ -75,7 +76,7 @@ export class PortClient {
 
         const account = byKey.get(accountKey.toXDR("base64"));
         if (!account || account.val.type !== "account") {
-          throw new PortError(404, "Resource Missing");
+          throw notFound();
         }
         const trustlines: Array<{ asset: Asset; entry: LedgerEntryResult }> = [];
         assets.forEach((asset, i) => {
@@ -103,8 +104,8 @@ export class PortClient {
       /** The transaction with the given hash. */
       transaction: async (hash: string): Promise<unknown> => {
         const transaction = await this.backend.getTransaction(hash);
-        if (!transaction) {
-          throw new PortError(404, "Resource Missing");
+        if (!transaction || transaction.status === "NOT_FOUND") {
+          throw notFound();
         }
         return transaction;
       },
@@ -114,28 +115,21 @@ export class PortClient {
   /** The payment endpoints. */
   payments() {
     return {
-      /** The payments of the recent ledgers. */
-      all: async (account?: string): Promise<HorizonPayment[]> => {
+      /**
+       * One page of payments, optionally of one account, in Horizon paging
+       * semantics: `cursor` is an exclusive operation TOID, `order` asc/desc.
+       */
+      page: async (query: PageQuery, account?: string): Promise<PaymentPage> => {
         if (account !== undefined && !StrKey.isValidEd25519PublicKey(account)) {
-          throw new PortError(400, "Bad Request");
+          throw badRequest("account_id", INVALID_ACCOUNT_ID);
         }
-        const latest = await this.backend.getLatestLedger();
-        const events = await this.backend.getEvents({
-          filters: transferFilters(account),
-          startLedger: Math.max(1, latest.sequence - RECENT_LEDGERS),
-          limit: 200,
-        });
-        const { payments } = await resolvePayments(this.backend, events.events, {
+        return fetchPaymentPage(this.backend, query, account, {
           ...(this.options.networkPassphrase ? { networkPassphrase: this.options.networkPassphrase } : {}),
         });
-        return payments;
       },
     };
   }
 }
-
-/** How far back the unpaginated payment list looks. Paging arrives in week 03. */
-const RECENT_LEDGERS = 720;
 
 /** Trustline flags (stellar-core `TrustLineFlags`). */
 const TRUSTLINE_AUTHORIZED = 1;
@@ -240,74 +234,70 @@ export function accountFromEntry(
  * Build the HTTP server that speaks the Horizon protocol on top of Stellar RPC.
  */
 export function createPortServer(client: PortClient, options: PortOptions = {}): Server {
+  const configured = options.publicBaseUrl ?? client.options.publicBaseUrl;
+  if (!configured) {
+    throw new Error("createPortServer: publicBaseUrl is required to build HAL links");
+  }
+  const base = normaliseBaseUrl(configured);
   return createServer((request: IncomingMessage, response: ServerResponse) => {
-    handle(client, options, request, response).catch((error: unknown) => {
-      const status = error instanceof PortError ? error.status : 500;
-      writeJson(response, status, {
-        type: "https://stellar.org/horizon-errors/" + (ERROR_TYPES[status] ?? "server_error"),
-        title: error instanceof Error ? error.message : "Internal Server Error",
-        status,
-      });
+    handle(client, options, base, request, response).catch((error: unknown) => {
+      const problem = problemOf(error);
+      if (response.headersSent) {
+        response.end();
+        return;
+      }
+      writeJson(response, problem.status, problem, PROBLEM_JSON);
     });
   });
 }
 
-const ERROR_TYPES: Readonly<Record<number, string>> = {
-  400: "bad_request",
-  404: "not_found",
-  501: "not_implemented",
-};
+const HAL_JSON = "application/hal+json; charset=utf-8";
+const PROBLEM_JSON = "application/problem+json; charset=utf-8";
 
 async function handle(
   client: PortClient,
   options: PortOptions,
+  base: string,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
-  const url = new URL(request.url ?? "/", "http://localhost");
+  const url = new URL(request.url ?? "/", "http://placeholder.invalid");
   const path = url.pathname;
 
   if (path === "/") {
-    const page = await client.backend.getEvents({ filters: [], limit: 1 });
+    const health = await client.backend.getHealth();
     writeJson(response, 200, {
       horizon_version: "port-0.1.0",
       network_passphrase: options.networkPassphrase ?? "",
       current_protocol_version: 30,
-      core_latest_ledger: page.latestLedger,
-      history_latest_ledger: page.latestLedger,
-      history_elder_ledger: page.oldestLedger,
-      core_elder_ledger: page.oldestLedger,
+      core_latest_ledger: health.latestLedger,
+      history_latest_ledger: health.latestLedger,
+      history_elder_ledger: health.oldestLedger,
+      core_elder_ledger: health.oldestLedger,
     });
     return;
   }
 
-  if (path === "/payments") {
-    response.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    });
-    const stream = createPaymentStream(client.backend, {
-      startLedger: 0,
-      ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
-    });
-    for await (const payment of stream) {
-      response.write(formatPaymentFrame(payment));
+  const accountPayments = /^\/accounts\/([^/]+)\/payments$/.exec(path);
+  if (path === "/payments" || accountPayments) {
+    const account = accountPayments ? decodeURIComponent(accountPayments[1] as string) : undefined;
+    const query = parsePageQuery(url.searchParams);
+    rejectUnsupportedPaymentParams(url.searchParams);
+    if (wantsEventStream(request)) {
+      await streamPayments(client, options, request, response, query, account);
+      return;
     }
+    const result = await client.payments().page(query, account);
+    const records = result.records.map((payment) => withPaymentLinks(base, payment));
+    writeJson(response, 200, page(base, path, query, records, result.cursors));
     return;
   }
 
   const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
   if (accountMatch) {
-    const account = await client.accounts().accountId(decodeURIComponent(accountMatch[1] as string));
-    writeJson(response, 200, account);
-    return;
-  }
-
-  const paymentsMatch = /^\/accounts\/([^/]+)\/payments$/.exec(path);
-  if (paymentsMatch) {
-    const accountId = decodeURIComponent(paymentsMatch[1] as string);
-    writeJson(response, 200, await client.payments().all(accountId));
+    const id = decodeURIComponent(accountMatch[1] as string);
+    const account = await client.accounts().accountId(id);
+    writeJson(response, 200, { _links: accountLinks(base, id), ...account });
     return;
   }
 
@@ -318,10 +308,56 @@ async function handle(
     return;
   }
 
-  throw new PortError(404, "Resource Missing");
+  throw notFound();
 }
 
-function writeJson(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { "content-type": "application/json" });
+function wantsEventStream(request: IncomingMessage): boolean {
+  return (request.headers.accept ?? "").includes("text/event-stream");
+}
+
+/**
+ * The SSE mode of a payment list. Starts after `cursor` (a TOID), or at the
+ * latest ledger for `now` or no cursor. Reconnect and backfill semantics are
+ * week 09; this only makes the starting point correct.
+ */
+async function streamPayments(
+  client: PortClient,
+  options: PortOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  query: PageQuery,
+  account: string | undefined,
+): Promise<void> {
+  if (account !== undefined && !StrKey.isValidEd25519PublicKey(account)) {
+    throw badRequest("account_id", INVALID_ACCOUNT_ID);
+  }
+  const health = await client.backend.getHealth();
+  const start =
+    query.cursor === "" || query.cursor === "now"
+      ? { startLedger: health.latestLedger }
+      : { cursor: rpcCursorAfter(parseToid(query.cursor)) };
+  response.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+  });
+  // Send the headers now: with no payment yet the client would otherwise wait
+  // for the first frame to learn the stream is open.
+  response.flushHeaders();
+  const stream = createPaymentStream(client.backend, {
+    ...start,
+    ...(account !== undefined ? { accounts: [account] } : {}),
+    ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
+  });
+  // The response, not the request, reports a client that went away.
+  response.on("close", () => stream.close());
+  for await (const payment of stream) {
+    response.write(formatPaymentFrame(payment));
+  }
+  response.end();
+}
+
+function writeJson(response: ServerResponse, status: number, body: unknown, contentType = HAL_JSON): void {
+  response.writeHead(status, { "content-type": contentType });
   response.end(JSON.stringify(body));
 }

@@ -32,6 +32,8 @@ export interface PaymentStreamOptions {
   readonly accounts?: readonly string[];
   /** The ledger to start from. */
   readonly startLedger?: number;
+  /** An RPC event cursor to start after; takes precedence over startLedger. */
+  readonly cursor?: string;
   /** How many events to ask for per request. */
   readonly limit?: number;
   /** How long to wait between two polls, in milliseconds. */
@@ -62,7 +64,7 @@ export function createPaymentStream(
   const limit = options.limit ?? 100;
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
   let closed = false;
-  let cursor: string | undefined;
+  let cursor: string | undefined = options.cursor;
   let startLedger = options.startLedger;
   // RPC can filter on one account (two topic filters); more accounts are
   // filtered here, on top of the unfiltered transfer feed.

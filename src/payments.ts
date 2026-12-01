@@ -56,7 +56,12 @@ export function transferFilters(account?: string): EventFilter[] {
 export async function resolvePayments(
   backend: Pick<RpcBackend, "getTransaction">,
   events: ReadonlyArray<RpcEvent>,
-  options: { networkPassphrase?: string; transactions?: Map<string, Promise<ParsedTransaction | undefined>> } = {},
+  options: {
+    networkPassphrase?: string;
+    transactions?: Map<string, Promise<ParsedTransaction | undefined>>;
+    /** How many getTransaction calls may run at once. */
+    concurrency?: number;
+  } = {},
 ): Promise<ResolveResult> {
   const cache = options.transactions ?? new Map<string, Promise<ParsedTransaction | undefined>>();
   const passphrase = options.networkPassphrase ?? Networks.TESTNET;
@@ -69,8 +74,33 @@ export async function resolvePayments(
   };
   const payments: HorizonPayment[] = [];
 
-  for (const event of events) {
+  // A classic payment moves value between accounts: an event with a contract
+  // on either side comes from a contract call and needs no envelope lookup.
+  const candidates = events.map((event) => {
     const decoded = decodeAssetEvent(event);
+    const isCandidate =
+      decoded?.kind === "transfer" &&
+      event.txHash !== undefined &&
+      !decoded.from?.startsWith("C") &&
+      !decoded.to?.startsWith("C");
+    return { event, decoded, isCandidate };
+  });
+
+  const fetch = (hash: string) => {
+    let parsed = cache.get(hash);
+    if (!parsed) {
+      parsed = backend
+        .getTransaction(hash)
+        .then((tx) => parseTransaction(tx, passphrase))
+        .catch(() => undefined);
+      cache.set(hash, parsed);
+    }
+    return parsed;
+  };
+  const hashes = [...new Set(candidates.filter((c) => c.isCandidate).map((c) => c.event.txHash as string))];
+  await mapLimit(hashes, options.concurrency ?? 8, fetch);
+
+  for (const { event, decoded, isCandidate } of candidates) {
     if (!decoded) {
       skipped.not_asset_event++;
       continue;
@@ -79,20 +109,11 @@ export async function resolvePayments(
       skipped.fee++;
       continue;
     }
-    if (decoded.kind !== "transfer" || !event.txHash) {
+    if (!isCandidate) {
       skipped.not_payment_operation++;
       continue;
     }
-
-    let parsed = cache.get(event.txHash);
-    if (!parsed) {
-      parsed = backend
-        .getTransaction(event.txHash)
-        .then((tx) => parseTransaction(tx, passphrase))
-        .catch(() => undefined);
-      cache.set(event.txHash, parsed);
-    }
-    const transaction = await parsed;
+    const transaction = await fetch(event.txHash as string);
     if (!transaction) {
       skipped.transaction_unavailable++;
       continue;
@@ -166,4 +187,16 @@ function splitMuxed(address: string): { account: string; muxed?: string; id?: st
   }
   const muxed = MuxedAccount.fromAddress(address, "0");
   return { account: muxed.baseAccount().accountId(), muxed: address, id: muxed.id() };
+}
+
+/** Run `fn` over `items` with at most `limit` calls in flight. */
+async function mapLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++] as T;
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }

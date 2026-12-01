@@ -106,3 +106,46 @@ New limits found while fixing:
   `not_payment_operation` and skipped (week 06).
 * Classification costs one `getTransaction` per distinct transaction hash in a
   page (cached per page). Batch via `getTransactions` by ledger range in week 04.
+
+## Week 03 status (2026-12-02)
+
+HAL and paging for `GET /payments` and `GET /accounts/{id}/payments`.
+
+| # | Fix | Guarded by |
+| --- | --- | --- |
+| D13 | REST by default; `Accept: text/event-stream` switches to SSE. SSE starts at the latest ledger (`now` or no cursor) or after a TOID cursor. Headers are flushed at once; the poller stops when the client disconnects (both were broken: an idle stream never sent headers, and a closed client left its poller running) | `http.test.ts` |
+| D14 | HAL page `_links.{self,next,prev}` + `_embedded.records`; record `_links` (`self`, `transaction`, `effects`, `succeeds`, `precedes`); account `_links`. `limit` 1–200 (default 10), `order` asc/desc, `cursor` exclusive TOID or `now` | `paging.test.ts`, `http.test.ts`, `query.test.ts` |
+| D16 | Problem documents with Horizon's `type`/`title`/`status`/`detail`/`extras` and `application/problem+json`; 400 reasons identical to Horizon; `410 before_history` below the RPC window | `query.test.ts`, `http.test.ts` (compared with fixtures) |
+| D18 | `publicBaseUrl` (CLI `--public-url`) is required; validated; `Host` / `X-Forwarded-Host` never used | `http.test.ts` |
+| D12 | (partial) `GET /` reads `getHealth` instead of an invalid `getEvents` call | — |
+
+How paging maps onto RPC (verified on RPC 30.0.1):
+
+* RPC `getEvents` ignores `order: "desc"`; descending pages scan ledger windows
+  backwards (1024 ledgers first for one account, 16 for the global feed,
+  doubling up to 10 000).
+* RPC cursors are exclusive; `cursor` and `startLedger`/`endLedger` cannot be
+  combined; `limit` ≤ 10 000. A Horizon TOID cursor `H` becomes the RPC cursor
+  `pad19(H − 1)-4294967294` (after every event of that operation).
+* An empty RPC batch with an advanced cursor is a sparse range, not the end.
+  The end is an under-full batch whose cursor reaches `latestLedger`.
+* Each page has a budget of 20 `getEvents` calls. When it runs out, the page
+  returns what it has and a `next` cursor at the scan position; following it
+  loses nothing (tested in both orders).
+* `include_failed=true` and `join` are rejected with 400 instead of ignored.
+
+Live comparison with horizon-testnet, 2026-12-02, `--public-url` set to
+Horizon's URL:
+
+* `/accounts/{id}/payments?order=desc&limit=5`: whole body identical, links
+  included.
+* Three pages of 20 by following `next` in both: identical record ids.
+* Problem documents for `limit=0`, `order=ASC`, `cursor=12.5`, `cursor=-1`,
+  `limit=201` and a malformed account id: identical bodies and content type.
+* Intended difference: `/payments?cursor=1` is `410` on Port (RPC window) and
+  `200` on Horizon (full history).
+
+Known cost: classification needs one `getTransaction` per distinct transaction
+(8 in flight). The global feed `order=desc&limit=200` took about 15 s on
+testnet; account feeds take 1–3 s. Batching with `getTransactions` is week 04.
+Transfers with a contract on either side are skipped without a lookup.

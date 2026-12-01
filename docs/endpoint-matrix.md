@@ -15,13 +15,13 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 
 | Aspect | Horizon behaviour | Port plan | Open question |
 | --- | --- | --- | --- |
-| `limit` | 1..200, default 10; `201` → 400 `bad_request` (fixture `error_limit_too_large`) | Same bounds, same error | — |
-| `order` | `asc` / `desc`; other → 400 (fixture `error_bad_order`) | Same | — |
-| `cursor` | Decimal TOID string; `now` for streams; garbage → 400 (fixture `error_bad_cursor`) | Opaque string codec; Horizon TOID accepted where mappable; never parsed through JS `Number` | TOID ↔ RPC cursor mapping proven for one sample only |
-| HAL envelope | `_links.{self,next,prev}`, `_embedded.records[]` | Shared builder (week 03) | Public base URL config, never `Host` header |
-| SSE | `Accept: text/event-stream` switches a list endpoint to streaming; `Last-Event-ID` / `cursor` resume | Same contract (week 09) | Precedence of `Last-Event-ID` vs `cursor` to verify |
-| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | Same classes + `coverage_gap`, `unsupported_endpoint`, `upstream_unavailable` (documented, 4xx/5xx) | Exact Horizon status for rate limit (429) to capture |
-| History | Full history (`history_elder_ledger` 128 on testnet) | RPC window only (~120 960 ledgers) unless a verified history provider is configured; outside → explicit coverage error | Provider choice (week 05/07) |
+| `limit` | 1..200, default 10; `201` → 400 `bad_request` (fixture `error_limit_too_large`) | **Done (week 03)**: same bounds, same reasons | — |
+| `order` | `asc` / `desc`; other → 400 (fixture `error_bad_order`) | **Done**: same | — |
+| `cursor` | Decimal TOID string; `now`; garbage → 400 (fixture `error_bad_cursor`) | **Done**: exclusive TOID kept as string/bigint; mapped to RPC `pad19(H−1)-4294967294` | Mapping verified on single- and multi-operation transactions (fake RPC) and on live testnet pages |
+| HAL envelope | `_links.{self,next,prev}`, `_embedded.records[]` | **Done**: identical to Horizon on live testnet with the same base URL | — |
+| SSE | `Accept: text/event-stream` switches a list endpoint to streaming; `Last-Event-ID` / `cursor` resume | Negotiation and start point done; reconnect, backfill, `Last-Event-ID` are week 09 | Precedence of `Last-Event-ID` vs `cursor` to verify |
+| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | **Done** for 400/404/410; `unsupported_endpoint`, `upstream_unavailable` still to add | Exact Horizon status for rate limit (429) to capture |
+| History | Full history (`history_elder_ledger` 128 on testnet) | RPC window only; cursor below it → `410 before_history` (Horizon's own type) | Provider choice (week 05/07) |
 
 ## P0
 
@@ -49,8 +49,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | `create_account`, `account_merge`, `path_payment` details (`path`, `source_amount`) are not derivable from events alone → need `getTransactions` + XDR decode (week 06) or are reported unsupported. `fee` events never become payments. |
 | Coverage | RPC retention only. Cursor older than `oldestLedger` → explicit coverage error (RPC returns `-32600`; fixture `rpc/getEvents_pruned`) |
 | Evidence | `horizon/payment_anchor_page`, `horizon/payments_in_ledger`, `horizon/account_from_payments`, `rpc/getEvents_anchor_ledger`, `rpc/getEvents_transfer_only` |
-| Status | `partial`: `payment` operations of successful transactions, fixture and live parity. Missing: other record types, `include_failed=true`, HAL/paging (D14), REST vs SSE negotiation (D13) |
-| Current code | D13, D14, D17 open |
+| Status | `partial`: `payment` operations of successful transactions with HAL, paging in both orders, REST/SSE negotiation; live parity. Missing: other record types, `include_failed=true` (400), `join` (400), SSE reconnect |
+| Current code | D17 open |
 
 ## P1
 

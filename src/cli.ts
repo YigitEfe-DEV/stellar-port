@@ -23,6 +23,7 @@ program
     "--trustline-asset <CODE:ISSUER...>",
     "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
   )
+  .option("--public-url <url>", "the public URL clients reach the bridge at, used in HAL links")
   .option("--incomplete-accounts <mode>", "mark or error, when an account has unexplained subentries", "mark")
   .action(
     (options: {
@@ -32,6 +33,7 @@ program
       network?: string;
       trustlineAsset?: string[];
       incompleteAccounts: string;
+      publicUrl?: string;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
@@ -44,6 +46,7 @@ program
       });
       const http = createPortServer(client, {
         ...(options.network ? { networkPassphrase: options.network } : {}),
+        publicBaseUrl: options.publicUrl ?? "http://" + options.host + ":" + options.port,
       });
       http.listen(options.port, options.host, () => {
         process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");

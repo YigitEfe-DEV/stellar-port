@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Asset, Keypair, xdr } from "@stellar/stellar-sdk";
 import type { LedgerEntryResult, RpcBackend } from "../src/rpc.js";
-import { PortClient, PortError } from "../src/server.js";
+import { PortError } from "../src/errors.js";
+import { PortClient } from "../src/server.js";
 
 const ACCOUNT = Keypair.fromRawEd25519Seed(Uint8Array.from({ length: 32 }, (_, i) => i + 1));
 const ISSUER = Keypair.fromRawEd25519Seed(Uint8Array.from({ length: 32 }, (_, i) => i + 50)).publicKey();
@@ -70,7 +71,7 @@ function backend(entries: xdr.LedgerEntryData[], calls: unknown[] = []): RpcBack
       return { entries: found, latestLedger: 1000 };
     },
     getAccountEntry: async () => null,
-    getLatestLedger: async () => ({ sequence: 1000 }),
+    getHealth: async () => ({ latestLedger: 1000, oldestLedger: 1 }),
     getEvents: async (request) => {
       calls.push({ method: "getEvents", request });
       return { events: [], cursor: "", latestLedger: 1000, oldestLedger: 1 };
@@ -147,11 +148,12 @@ describe("accounts().accountId", () => {
   });
 });
 
-describe("payments().all", () => {
+describe("payments().page", () => {
+  const query = { cursor: "", limit: 10, order: "asc" as const };
   it("asks RPC for CAP-67 transfer contract events, not system events (D2)", async () => {
     const calls: Array<{ method: string; request?: { filters: Array<{ type?: string; topics?: string[][] }> } }> = [];
     const client = new PortClient(backend([], calls));
-    await client.payments().all();
+    await client.payments().page(query);
     const request = calls.find((c) => c.method === "getEvents")?.request;
     expect(request?.filters).toEqual([
       { type: "contract", topics: [[xdr.ScVal.scvSymbol("transfer").toXDR("base64"), "**"]] },
@@ -161,7 +163,7 @@ describe("payments().all", () => {
   it("filters on the account in RPC, as sender or recipient (D2)", async () => {
     const calls: Array<{ method: string; request?: { filters: Array<{ topics?: string[][] }> } }> = [];
     const client = new PortClient(backend([], calls));
-    await client.payments().all(ACCOUNT.publicKey());
+    await client.payments().page(query, ACCOUNT.publicKey());
     const filters = calls.find((c) => c.method === "getEvents")?.request?.filters ?? [];
     expect(filters).toHaveLength(2);
     expect(filters[0]?.topics?.[0]?.[2]).toBe("*");
