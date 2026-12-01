@@ -66,3 +66,43 @@ instead of an error.
 * `getEvents` on a node without CAP-67 unified events enabled.
 * CAP-67 shape for muxed destinations, `mint`/`burn`/`clawback` on issued assets, and Soroban custom tokens — fixtures needed (week 06).
 * Whether failed transactions emit any asset event (Horizon lists them with `include_failed=true`).
+
+## Week 02 status (2026-12-02)
+
+D1–D9 fixed on branch `port/week-01-discovery`. D10 and D11 fixed as a side
+effect of the account rewrite (same function, same snapshot).
+
+| # | Fix | Guarded by |
+| --- | --- | --- |
+| D1 | `transferAmount` reads a bare `i128` or `{ amount, to_muxed_id }` | `horizon.test.ts`, `testnet-fixtures.test.ts` |
+| D2 | `transferFilters`: `type: "contract"`, topic `[transfer, **]`; per account two filters (sender / recipient), list and SSE | `server.test.ts` |
+| D3 | `formatStroops` (bigint, exact 7 decimals) | `primitives.test.ts`, fixture parity |
+| D4 | Native balance and liabilities via `formatStroops` | `server.test.ts`, fixture `getLedgerEntries_account_from` |
+| D5 | `RpcEvent.txHash` | fixture parity |
+| D6 | `parseSep11Asset` on `topic[3]`; unknown string → event rejected, never `native` | `primitives.test.ts`, `horizon.test.ts` |
+| D7 | `decodeAssetEvent` decodes all CAP-67 kinds; only `transfer` of a classic `payment` operation becomes a payment, cross-checked against the envelope destination and amount | `horizon.test.ts` |
+| D8 | `operationToid`: `(ledger, transactionIndex, operationIndex + 1)` | `primitives.test.ts`, fixture parity |
+| D9 | Trustlines of configured assets (`--trustline-asset`) read in the same `getLedgerEntries` call; `port_completeness.balances` = `complete` only when `numSubEntries` = signers + found trustlines; `--incomplete-accounts error` answers 501 | `server.test.ts` |
+| D10 | Liabilities from account / trustline ext v1 | `server.test.ts` |
+| D11 | `last_modified_ledger` from `lastModifiedLedgerSeq` (`last_modified_time` still empty) | `server.test.ts` |
+
+Parity evidence:
+
+* Fixture: every successful `payment` of anchor ledger 6028204 reproduced
+  field-for-field (`toEqual` against Horizon minus `_links`).
+* Live testnet, 2026-12-02, account `GAV5RSO5…S4LKJ`: 103 of 103 Horizon payment
+  records in the window reproduced, 0 field mismatches; native balance identical.
+
+Still open from this list: D12–D18 (root, REST vs SSE negotiation, HAL and
+paging, transaction record, error classes, stream error surfacing, base URL).
+
+New limits found while fixing:
+
+* `include_failed=true` cannot be served from events: a failed transaction emits
+  a `fee` event and no `transfer`. Needs an envelope scan via `getTransactions`
+  (week 04).
+* `create_account`, `account_merge`, `path_payment_*` and `invoke_host_function`
+  records are not produced yet; their transfers are counted as
+  `not_payment_operation` and skipped (week 06).
+* Classification costs one `getTransaction` per distinct transaction hash in a
+  page (cached per page). Batch via `getTransactions` by ledger range in week 04.

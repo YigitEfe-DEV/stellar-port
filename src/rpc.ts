@@ -9,15 +9,17 @@ import { xdr } from "@stellar/stellar-sdk";
 export interface RpcBackend {
   /** The ledger entries that match the given keys. */
   getLedgerEntries(...keys: xdr.LedgerKey[]): Promise<{
-    entries: ReadonlyArray<{ key: xdr.LedgerKey; val: xdr.LedgerEntryData; liveUntilLedgerSeq?: number }>;
+    entries: ReadonlyArray<LedgerEntryResult>;
     latestLedger: number;
     latestLedgerCloseTimestamp?: string;
   }>;
   /** The ledger entry of an account, when it exists. */
   getAccountEntry(address: string): Promise<xdr.AccountEntry | null>;
+  /** The latest ledger the node has ingested. */
+  getLatestLedger(): Promise<{ sequence: number }>;
   /** A page of events. */
   getEvents(request: {
-    filters: ReadonlyArray<{ type?: "contract" | "system"; contractIds?: string[] }>;
+    filters: ReadonlyArray<EventFilter>;
     startLedger?: number;
     endLedger?: number;
     cursor?: string;
@@ -29,7 +31,39 @@ export interface RpcBackend {
     oldestLedger: number;
   }>;
   /** A transaction, by hash. */
-  getTransaction(hash: string): Promise<unknown>;
+  getTransaction(hash: string): Promise<RpcTransaction>;
+}
+
+/** A ledger entry as getLedgerEntries returns it. */
+export interface LedgerEntryResult {
+  key: xdr.LedgerKey;
+  val: xdr.LedgerEntryData;
+  lastModifiedLedgerSeq?: number;
+  liveUntilLedgerSeq?: number;
+}
+
+/**
+ * One getEvents filter. Topics are base64 XDR `ScVal`s, `"*"` for any single
+ * segment or `"**"` for any number of trailing segments.
+ */
+export interface EventFilter {
+  type?: "contract" | "system";
+  contractIds?: string[];
+  topics?: string[][];
+}
+
+/**
+ * A transaction as getTransaction returns it. The SDK parses `envelopeXdr`;
+ * the raw JSON-RPC response carries it as base64. Both are accepted.
+ */
+export interface RpcTransaction {
+  status: "SUCCESS" | "FAILED" | "NOT_FOUND";
+  txHash?: string;
+  ledger?: number;
+  applicationOrder?: number;
+  createdAt?: number | string;
+  feeBump?: boolean;
+  envelopeXdr?: xdr.TransactionEnvelope | string;
 }
 
 /** An event as the RPC returns it. */
@@ -40,7 +74,9 @@ export interface RpcEvent {
   ledgerClosedAt: string;
   transactionIndex: number;
   operationIndex: number;
-  transactionHash?: string;
+  /** The hash of the transaction. Named `txHash` by RPC and SDK 17. */
+  txHash?: string;
+  /** @deprecated newer RPC servers no longer return it. */
   inSuccessfulContractCall?: boolean;
   cursor?: string;
   contractId?: unknown;
@@ -56,11 +92,12 @@ export interface RpcEvent {
  */
 export function sdkRpcBackend(server: {
   getLedgerEntries(...keys: xdr.LedgerKey[]): Promise<{
-    entries: ReadonlyArray<{ key: xdr.LedgerKey; val: xdr.LedgerEntryData; liveUntilLedgerSeq?: number }>;
+    entries: ReadonlyArray<LedgerEntryResult>;
     latestLedger: number;
     latestLedgerCloseTimestamp?: string;
   }>;
   getAccountEntry(address: string): Promise<xdr.AccountEntry | null>;
+  getLatestLedger(): Promise<{ sequence: number }>;
   getEvents(request: unknown): Promise<{
     events: ReadonlyArray<RpcEvent>;
     cursor: string;
@@ -72,7 +109,8 @@ export function sdkRpcBackend(server: {
   return {
     getLedgerEntries: (...keys) => server.getLedgerEntries(...keys),
     getAccountEntry: (address) => server.getAccountEntry(address),
+    getLatestLedger: () => server.getLatestLedger(),
     getEvents: (request) => server.getEvents(request) as Promise<never>,
-    getTransaction: (hash) => server.getTransaction(hash) as Promise<never>,
+    getTransaction: (hash) => server.getTransaction(hash) as Promise<RpcTransaction>,
   };
 }

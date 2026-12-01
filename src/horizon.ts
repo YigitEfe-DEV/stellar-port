@@ -1,5 +1,8 @@
 import { Address, scValToBigInt, xdr } from "@stellar/stellar-sdk";
+import { formatStroops } from "./amount.js";
+import { parseSep11Asset, type HorizonAsset } from "./asset.js";
 import type { RpcEvent } from "./rpc.js";
+import { operationToid } from "./toid.js";
 
 /**
  * The response shapes of the Horizon endpoints that the bridge reproduces.
@@ -18,6 +21,9 @@ export interface HorizonBalance {
   readonly buying_liabilities?: string;
   readonly selling_liabilities?: string;
   readonly is_authorized?: boolean;
+  readonly is_authorized_to_maintain_liabilities?: boolean;
+  readonly is_clawback_enabled?: boolean;
+  readonly last_modified_ledger?: number;
   readonly sponsor?: string;
 }
 
@@ -35,23 +41,37 @@ export interface HorizonAccount {
   readonly flags: Readonly<Record<string, boolean>>;
   readonly liabilities?: ReadonlyArray<{ readonly type: string; readonly asset_type: string; readonly amount: string }>;
   readonly sponsor?: string;
+  /**
+   * Port extension, not in Horizon. `balances` is `incomplete` when the
+   * account has subentries Port could not identify, so trustlines may be
+   * missing from the list. `as_of_ledger` is the ledger every field was read at.
+   */
+  readonly port_completeness: {
+    readonly balances: "complete" | "incomplete";
+    readonly as_of_ledger: number;
+  };
 }
 
 /** A payment, in the shape Horizon returns it. */
 export interface HorizonPayment {
   readonly id: string;
   readonly paging_token: string;
+  readonly transaction_successful: boolean;
+  readonly source_account: string;
+  readonly source_account_muxed?: string;
+  readonly source_account_muxed_id?: string;
   readonly type: string;
   readonly type_i: number;
+  readonly created_at: string;
   readonly transaction_hash: string;
-  readonly from: string;
-  readonly to: string;
-  readonly amount: string;
   readonly asset_type: string;
   readonly asset_code?: string;
   readonly asset_issuer?: string;
-  readonly created_at: string;
-  readonly ledger: number;
+  readonly from: string;
+  readonly to: string;
+  readonly to_muxed?: string;
+  readonly to_muxed_id?: string;
+  readonly amount: string;
 }
 
 /** The type codes Horizon uses for the classic operations. */
@@ -80,8 +100,18 @@ export const HORIZON_OPERATION_TYPES: Readonly<Record<string, number>> = {
   set_ledger_key: 21,
 };
 
-/** The event names that carry an asset movement. */
-export const ASSET_EVENT_NAMES: readonly string[] = ["payment", "transfer", "mint", "burn", "clawback"];
+/** The CAP-67 asset event kinds. Only `transfer` can become a classic payment. */
+export type AssetEventKind = "transfer" | "mint" | "burn" | "clawback" | "fee";
+
+/** A CAP-67 asset event, decoded. Amounts are stroops (base units). */
+export interface AssetEvent {
+  readonly kind: AssetEventKind;
+  readonly from?: string;
+  readonly to?: string;
+  readonly asset?: HorizonAsset;
+  readonly amount: bigint;
+  readonly toMuxedId?: bigint;
+}
 
 /** The symbol of a value, when it is a symbol. */
 export function symbolOf(value: xdr.ScVal | undefined): string | undefined {
@@ -99,6 +129,14 @@ export function addressOf(value: xdr.ScVal | undefined): string | undefined {
   return Address.fromScVal(value).toString();
 }
 
+/** The text of a string value. */
+function stringOf(value: xdr.ScVal | undefined): string | undefined {
+  if (!value || value.type !== "scvString") {
+    return undefined;
+  }
+  return value.value.toString();
+}
+
 /** The entries of a map value, keyed by the symbol of the key. */
 export function dataMap(value: xdr.ScVal | undefined): Record<string, xdr.ScVal> {
   const out: Record<string, xdr.ScVal> = {};
@@ -114,113 +152,170 @@ export function dataMap(value: xdr.ScVal | undefined): Record<string, xdr.ScVal>
   return out;
 }
 
-/** The asset described by the data map of an asset event. */
-export function assetOf(value: xdr.ScVal | undefined): HorizonBalance | undefined {
-  if (!value || value.type !== "scvMap") {
+/** An integer value as bigint, for the integer types CAP-67 uses. */
+function integerOf(value: xdr.ScVal | undefined): bigint | undefined {
+  if (!value) {
     return undefined;
   }
-
-  let assetType = "native";
-  let assetCode: string | undefined;
-  let assetIssuer: string | undefined;
-
-  for (const entry of value.value ?? []) {
-    const key = symbolOf(entry.key);
-    const text = entry.val.type === "scvString" ? entry.val.value.toString() : undefined;
-    if (key === "asset_type" && text !== undefined) {
-      assetType = text;
-    } else if (key === "asset_code" && text !== undefined) {
-      assetCode = text;
-    } else if (key === "asset_issuer" && text !== undefined) {
-      assetIssuer = text;
-    }
+  switch (value.type) {
+    case "scvI128":
+    case "scvU128":
+    case "scvI64":
+    case "scvU64":
+      return scValToBigInt(value);
+    default:
+      return undefined;
   }
-
-  return {
-    asset_type: assetType,
-    ...(assetCode !== undefined ? { asset_code: assetCode } : {}),
-    ...(assetIssuer !== undefined ? { asset_issuer: assetIssuer } : {}),
-    balance: "0",
-  };
 }
 
 /**
- * Turn a CAP-67 asset event into the payment object Horizon returns.
+ * The amount of an asset event and the muxed id of the destination.
  *
- * CAP-67 gives every asset movement the same event shape, whether it happened in
- * a classic operation or in a contract, which is what makes it possible to
- * rebuild the Horizon payment feed on top of Stellar RPC.
+ * CAP-67 data is a bare `i128` amount, or a map `{ amount, to_muxed_id }` when
+ * the destination was muxed. Only a `u64` muxed id maps onto Horizon's
+ * `to_muxed_id`; other id types (memo-like bytes or strings) are not reported.
  */
-export function paymentFromEvent(event: RpcEvent): HorizonPayment | undefined {
-  const topic = event.topic ?? [];
-  if (topic.length === 0) {
-    return undefined;
+export function transferAmount(value: xdr.ScVal | undefined): { amount: bigint; toMuxedId?: bigint } | undefined {
+  const bare = integerOf(value);
+  if (bare !== undefined) {
+    return { amount: bare };
   }
-
-  const name = symbolOf(topic[0]);
-  if (name === undefined || !ASSET_EVENT_NAMES.includes(name)) {
-    return undefined;
-  }
-
-  const amount = amountOf(event.value);
-  if (amount === undefined) {
-    return undefined;
-  }
-
-  const from = addressOf(topic[1]);
-  const to = addressOf(topic[2]);
-  if (from === undefined || to === undefined) {
-    return undefined;
-  }
-
-  const asset = assetOf(dataMap(event.value).asset);
-  const pagingToken = [event.ledger, event.transactionIndex, event.operationIndex].join("-");
-  const type = name === "transfer" ? "payment" : name;
-
-  return {
-    id: pagingToken,
-    paging_token: pagingToken,
-    type,
-    type_i: HORIZON_OPERATION_TYPES[type] ?? 1,
-    transaction_hash: event.transactionHash ?? "",
-    from,
-    to,
-    amount,
-    asset_type: asset?.asset_type ?? "native",
-    ...(asset?.asset_code !== undefined ? { asset_code: asset.asset_code } : {}),
-    ...(asset?.asset_issuer !== undefined ? { asset_issuer: asset.asset_issuer } : {}),
-    created_at: event.ledgerClosedAt,
-    ledger: event.ledger,
-  };
-}
-
-/** The amount of an asset event, in the base unit of the asset. */
-export function amountOf(value: xdr.ScVal | undefined): string | undefined {
   if (!value || value.type !== "scvMap") {
     return undefined;
   }
-  for (const entry of value.value ?? []) {
-    const key = symbolOf(entry.key);
-    if (key === "amount") {
-      if (entry.val.type === "scvI128" || entry.val.type === "scvU128") {
-        return scValToBigInt(entry.val).toString();
-      }
-      if (entry.val.type === "scvI64" || entry.val.type === "scvU64") {
-        return entry.val.value.toString();
-      }
-    }
+  const map = dataMap(value);
+  const amount = integerOf(map.amount);
+  if (amount === undefined) {
+    return undefined;
   }
-  return undefined;
+  const muxed = map.to_muxed_id;
+  return muxed?.type === "scvU64" ? { amount, toMuxedId: scValToBigInt(muxed) } : { amount };
 }
 
-/** Turn a list of events into the payment objects Horizon would return. */
-export function paymentsFromEvents(events: ReadonlyArray<RpcEvent>): HorizonPayment[] {
-  const payments: HorizonPayment[] = [];
-  for (const event of events) {
-    const payment = paymentFromEvent(event);
-    if (payment) {
-      payments.push(payment);
-    }
+/**
+ * Decode a CAP-67 asset event. Topic layouts (protocol 23+):
+ *
+ *   transfer  [sym, from, to, sep11]
+ *   mint      [sym, to, sep11]
+ *   burn      [sym, from, sep11]
+ *   clawback  [sym, from, sep11]
+ *   fee       [sym, from]
+ *
+ * Returns undefined for anything that does not match exactly, including SEP-41
+ * token events without a SEP-11 asset topic.
+ */
+export function decodeAssetEvent(event: RpcEvent): AssetEvent | undefined {
+  if (event.type !== "contract") {
+    return undefined;
   }
-  return payments;
+  const topic = event.topic ?? [];
+  const kind = symbolOf(topic[0]);
+  const parsed = transferAmount(event.value);
+  if (parsed === undefined) {
+    return undefined;
+  }
+  const asset = (i: number) => {
+    const text = stringOf(topic[i]);
+    return text === undefined ? undefined : parseSep11Asset(text);
+  };
+
+  switch (kind) {
+    case "transfer": {
+      const from = addressOf(topic[1]);
+      const to = addressOf(topic[2]);
+      const a = asset(3);
+      if (topic.length !== 4 || !from || !to || !a) return undefined;
+      return { kind, from, to, asset: a, ...parsed };
+    }
+    case "mint": {
+      const to = addressOf(topic[1]);
+      const a = asset(2);
+      if (topic.length !== 3 || !to || !a) return undefined;
+      return { kind, to, asset: a, ...parsed };
+    }
+    case "burn":
+    case "clawback": {
+      const from = addressOf(topic[1]);
+      const a = asset(2);
+      if (topic.length !== 3 || !from || !a) return undefined;
+      return { kind, from, asset: a, ...parsed };
+    }
+    case "fee": {
+      const from = addressOf(topic[1]);
+      if (topic.length !== 2 || !from) return undefined;
+      return { kind, from, amount: parsed.amount };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * What Port knows about the classic operation an event belongs to, read from
+ * the transaction envelope. Without it an event cannot be classified: a
+ * `transfer` is emitted by a `payment`, but also by `create_account`, path
+ * payments, merges and contract calls, which Horizon reports differently.
+ */
+export interface OperationContext {
+  readonly type: string;
+  readonly sourceAccount: string;
+  readonly sourceAccountMuxed?: string;
+  readonly sourceAccountMuxedId?: string;
+  readonly destination?: string;
+  readonly destinationMuxed?: string;
+  readonly destinationMuxedId?: string;
+  /** The operation amount in stroops, when the operation carries one. */
+  readonly amount?: bigint;
+  readonly transactionSuccessful: boolean;
+}
+
+/**
+ * Turn a CAP-67 event into the Horizon `payment` record, given the operation
+ * it belongs to.
+ *
+ * Only a `transfer` event of a classic `payment` operation becomes a payment,
+ * and only when the event agrees with the operation on destination and amount.
+ * Everything else returns undefined; the caller counts it (ADR-002 §5).
+ */
+export function paymentFromEvent(event: RpcEvent, operation: OperationContext | undefined): HorizonPayment | undefined {
+  if (!operation || operation.type !== "payment") {
+    return undefined;
+  }
+  const decoded = decodeAssetEvent(event);
+  if (!decoded || decoded.kind !== "transfer" || !decoded.from || !decoded.to || !decoded.asset) {
+    return undefined;
+  }
+  if (operation.destination !== undefined && operation.destination !== decoded.to) {
+    return undefined;
+  }
+  if (operation.amount !== undefined && operation.amount !== decoded.amount) {
+    return undefined;
+  }
+  if (!event.txHash) {
+    return undefined;
+  }
+
+  const id = operationToid(event);
+  return {
+    id,
+    paging_token: id,
+    transaction_successful: operation.transactionSuccessful,
+    source_account: operation.sourceAccount,
+    ...(operation.sourceAccountMuxed !== undefined
+      ? { source_account_muxed: operation.sourceAccountMuxed, source_account_muxed_id: operation.sourceAccountMuxedId! }
+      : {}),
+    type: "payment",
+    type_i: HORIZON_OPERATION_TYPES.payment as number,
+    created_at: event.ledgerClosedAt,
+    transaction_hash: event.txHash,
+    asset_type: decoded.asset.asset_type,
+    ...(decoded.asset.asset_code !== undefined ? { asset_code: decoded.asset.asset_code } : {}),
+    ...(decoded.asset.asset_issuer !== undefined ? { asset_issuer: decoded.asset.asset_issuer } : {}),
+    from: decoded.from,
+    to: decoded.to,
+    ...(operation.destinationMuxed !== undefined
+      ? { to_muxed: operation.destinationMuxed, to_muxed_id: operation.destinationMuxedId! }
+      : {}),
+    amount: formatStroops(decoded.amount),
+  };
 }

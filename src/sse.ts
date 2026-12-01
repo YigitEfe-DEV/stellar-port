@@ -1,5 +1,6 @@
-import { paymentsFromEvents, type HorizonPayment } from "./horizon.js";
-import type { RpcBackend, RpcEvent } from "./rpc.js";
+import type { HorizonPayment } from "./horizon.js";
+import { resolvePayments, transferFilters } from "./payments.js";
+import type { RpcBackend } from "./rpc.js";
 
 /**
  * Server sent events, in the format the Horizon payment stream uses.
@@ -35,6 +36,8 @@ export interface PaymentStreamOptions {
   readonly limit?: number;
   /** How long to wait between two polls, in milliseconds. */
   readonly pollIntervalMs?: number;
+  /** The network passphrase, used to parse transaction envelopes. */
+  readonly networkPassphrase?: string;
 }
 
 /** A payment stream, as an async iterable of payments. */
@@ -61,14 +64,18 @@ export function createPaymentStream(
   let closed = false;
   let cursor: string | undefined;
   let startLedger = options.startLedger;
+  // RPC can filter on one account (two topic filters); more accounts are
+  // filtered here, on top of the unfiltered transfer feed.
+  const accounts = options.accounts ?? [];
+  const filters = transferFilters(accounts.length === 1 ? accounts[0] : undefined);
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function* iterate(): AsyncGenerator<HorizonPayment> {
     while (!closed) {
       const request = cursor
-        ? { filters: [], cursor, limit }
-        : { filters: [], ...(startLedger !== undefined ? { startLedger } : {}), limit };
+        ? { filters, cursor, limit }
+        : { filters, ...(startLedger !== undefined ? { startLedger } : {}), limit };
 
       let page: Awaited<ReturnType<RpcBackend["getEvents"]>>;
       try {
@@ -81,11 +88,12 @@ export function createPaymentStream(
       if (page.events.length > 0) {
         cursor = page.cursor;
         startLedger = undefined;
-        for (const payment of paymentsFromEvents(page.events as ReadonlyArray<RpcEvent>)) {
-          if (options.accounts && options.accounts.length > 0) {
-            if (!options.accounts.includes(payment.from) && !options.accounts.includes(payment.to)) {
-              continue;
-            }
+        const { payments } = await resolvePayments(backend, page.events, {
+          ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
+        });
+        for (const payment of payments) {
+          if (accounts.length > 1 && !accounts.includes(payment.from) && !accounts.includes(payment.to)) {
+            continue;
           }
           yield payment;
         }

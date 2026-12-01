@@ -4,10 +4,11 @@ A **Horizon compatible facade over Stellar RPC**. Horizon is being retired and t
 two protocols do not match, so this is the piece in between for an application that
 has to move.
 
-> **Status: pre-alpha, do not use with real funds.** The week 01 audit against live
-> testnet data found that amounts are reported in stroops instead of Horizon's
-> 7-decimal strings and that real CAP-67 transfers are dropped. See
-> [docs/inventory.md](docs/inventory.md) for the defect list,
+> **Status: pre-alpha, do not use with real funds.** Payments (successful `payment`
+> operations) and account balances now match Horizon on testnet, but paging, HAL
+> links and most record types are still missing. RPC cannot list trustlines:
+> pass `--trustline-asset CODE:ISSUER` and read `port_completeness` on account
+> responses. See [docs/inventory.md](docs/inventory.md) for the defect list,
 > [docs/endpoint-matrix.md](docs/endpoint-matrix.md) for the supported profile and
 > [docs/adr/](docs/adr/) for the design decisions.
 

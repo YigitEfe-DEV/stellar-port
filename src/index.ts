@@ -7,7 +7,11 @@
  */
 
 export * from "./rpc.js";
+export * from "./amount.js";
+export * from "./asset.js";
+export * from "./toid.js";
 export * from "./horizon.js";
+export * from "./payments.js";
 export * from "./sse.js";
 export * from "./server.js";
 export * from "./codemod/index.js";

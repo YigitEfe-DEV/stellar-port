@@ -5,8 +5,9 @@ moves to **supported** only when its fields pass against the paired fixtures in
 `test/fixtures/` and Person 2's independent parity run.
 
 Status values: `supported` · `partial` · `experimental` · `unsupported` · `planned`.
-Today every row is `planned`: the current code has defects listed in
-[inventory.md](inventory.md) and none of the rows meets the acceptance bar.
+Week 02: `payments` (successful `payment` operations only) and `accounts/{id}`
+(sub-profile) are `partial`; everything else is `planned`. See
+[inventory.md](inventory.md) for the defects fixed and still open.
 
 Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json`.
 
@@ -48,7 +49,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | `create_account`, `account_merge`, `path_payment` details (`path`, `source_amount`) are not derivable from events alone → need `getTransactions` + XDR decode (week 06) or are reported unsupported. `fee` events never become payments. |
 | Coverage | RPC retention only. Cursor older than `oldestLedger` → explicit coverage error (RPC returns `-32600`; fixture `rpc/getEvents_pruned`) |
 | Evidence | `horizon/payment_anchor_page`, `horizon/payments_in_ledger`, `horizon/account_from_payments`, `rpc/getEvents_anchor_ledger`, `rpc/getEvents_transfer_only` |
-| Current code | D1–D3, D5–D8, D13, D14, D17 |
+| Status | `partial`: `payment` operations of successful transactions, fixture and live parity. Missing: other record types, `include_failed=true`, HAL/paging (D14), REST vs SSE negotiation (D13) |
+| Current code | D13, D14, D17 open |
 
 ## P1
 
@@ -86,7 +88,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | Without a provider: route serves a documented sub-profile (`balances` limited to native + caller-named trustlines, flagged `incomplete`), never a silent full response |
 | Errors | Malformed id → 400 (fixture `error_bad_account_id`); missing → 404 (fixture `error_account_not_found`) |
 | Evidence | `horizon/account_from`, `rpc/getLedgerEntries_account_from` |
-| Current code | D4, D9–D11 |
+| Status | `partial`: native and configured-asset trustline balances, liabilities, `port_completeness` marker, 400/404. Missing: data entries, sponsorship, thresholds, `sequence_ledger`/`sequence_time`, `last_modified_time` |
+| Current code | D4, D9–D11 fixed |
 
 ## P2
 

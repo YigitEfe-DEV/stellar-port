@@ -28,10 +28,11 @@ describe("formatPaymentFrame", () => {
       transaction_hash: "abc",
       from: "GA",
       to: "GB",
-      amount: "1",
+      amount: "1.0000000",
+      transaction_successful: true,
+      source_account: "GA",
       asset_type: "native",
       created_at: "2026-01-01T00:00:00Z",
-      ledger: 1,
     });
     expect(frame.startsWith("id: 1-2-3\nevent: payment\n")).toBe(true);
   });

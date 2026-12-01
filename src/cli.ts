@@ -19,18 +19,37 @@ program
   .option("--port <number>", "the port to listen on", (value: string) => Number.parseInt(value, 10), 3000)
   .option("--host <host>", "the address to bind to", "127.0.0.1")
   .option("--network <passphrase>", "the network passphrase of the node")
-  .action((options: { rpc: string; port: number; host: string; network?: string }) => {
-    const server = new rpc.Server(options.rpc);
-    const client = new PortClient(sdkRpcBackend(server), {
-      ...(options.network ? { networkPassphrase: options.network } : {}),
-    });
-    const http = createPortServer(client, {
-      ...(options.network ? { networkPassphrase: options.network } : {}),
-    });
-    http.listen(options.port, options.host, () => {
-      process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
-    });
-  });
+  .option(
+    "--trustline-asset <CODE:ISSUER...>",
+    "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
+  )
+  .option("--incomplete-accounts <mode>", "mark or error, when an account has unexplained subentries", "mark")
+  .action(
+    (options: {
+      rpc: string;
+      port: number;
+      host: string;
+      network?: string;
+      trustlineAsset?: string[];
+      incompleteAccounts: string;
+    }) => {
+      if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
+        throw new Error("--incomplete-accounts must be mark or error");
+      }
+      const server = new rpc.Server(options.rpc);
+      const client = new PortClient(sdkRpcBackend(server), {
+        ...(options.network ? { networkPassphrase: options.network } : {}),
+        trustlineAssets: options.trustlineAsset ?? [],
+        incompleteAccounts: options.incompleteAccounts,
+      });
+      const http = createPortServer(client, {
+        ...(options.network ? { networkPassphrase: options.network } : {}),
+      });
+      http.listen(options.port, options.host, () => {
+        process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
+      });
+    },
+  );
 
 program
   .command("codemod")

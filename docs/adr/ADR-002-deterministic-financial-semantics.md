@@ -49,3 +49,12 @@ financial answer. For a wallet that is worse than an error.
 * Some responses become errors where they used to "work"; this is intended and is
   documented in the endpoint matrix.
 * Determinism makes golden-file tests and shadow comparisons possible.
+
+## Addendum (week 02): incomplete accounts
+
+`GET /accounts/{id}` defaults to answering `200` with
+`port_completeness.balances = "incomplete"` instead of an error. Reason: the
+most common legacy use of the endpoint is `loadAccount` for the sequence
+number, which an error would break, while the balance list stays explicitly
+marked. Operators who prefer failing closed set `--incomplete-accounts error`
+(HTTP 501). The trade-off is reviewed at Gate B with pilot feedback.

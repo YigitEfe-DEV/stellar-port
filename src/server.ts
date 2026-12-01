@@ -1,20 +1,37 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
+  Asset,
   AuthClawbackEnabledFlag,
   AuthImmutableFlag,
   AuthRequiredFlag,
   AuthRevocableFlag,
+  Keypair,
   StrKey,
   xdr,
 } from "@stellar/stellar-sdk";
-import { paymentsFromEvents, type HorizonAccount, type HorizonPayment } from "./horizon.js";
-import type { RpcBackend, RpcEvent } from "./rpc.js";
+import { formatStroops } from "./amount.js";
+import { parseSep11Asset } from "./asset.js";
+import type { HorizonAccount, HorizonBalance, HorizonPayment } from "./horizon.js";
+import { resolvePayments, transferFilters } from "./payments.js";
+import type { LedgerEntryResult, RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame } from "./sse.js";
 
 /** The options of the bridge. */
 export interface PortOptions {
   /** The network the bridge talks to. */
   readonly networkPassphrase?: string;
+  /**
+   * SEP-11 assets (`CODE:ISSUER`) whose trustlines are looked up for every
+   * account. Stellar RPC cannot list the trustlines of an account, it can only
+   * fetch the ones it is asked for by key.
+   */
+  readonly trustlineAssets?: readonly string[];
+  /**
+   * What to do when an account has subentries Port cannot account for, so its
+   * balance list may be missing trustlines. `mark` (default) answers with
+   * `port_completeness.balances = "incomplete"`; `error` answers 501.
+   */
+  readonly incompleteAccounts?: "mark" | "error";
 }
 
 /** An error with the status code the bridge answers with. */
@@ -43,11 +60,39 @@ export class PortClient {
     return {
       /** The account with the given id. */
       accountId: async (id: string): Promise<HorizonAccount> => {
-        const entry = await this.backend.getAccountEntry(id);
-        if (!entry) {
+        if (!StrKey.isValidEd25519PublicKey(id)) {
+          throw new PortError(400, "Bad Request");
+        }
+        const assets = trustlineAssets(this.options.trustlineAssets ?? []);
+        const accountId = Keypair.fromPublicKey(id).xdrPublicKey();
+        const accountKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
+        const trustlineKeys = assets.map((asset) =>
+          xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId, asset: asset.toTrustLineXDRObject() })),
+        );
+        // One request, so every entry comes from the same ledger (ADR-002 §3).
+        const result = await this.backend.getLedgerEntries(accountKey, ...trustlineKeys);
+        const byKey = new Map(result.entries.map((e) => [e.key.toXDR("base64"), e]));
+
+        const account = byKey.get(accountKey.toXDR("base64"));
+        if (!account || account.val.type !== "account") {
           throw new PortError(404, "Resource Missing");
         }
-        return accountFromEntry(id, entry, 0, "");
+        const trustlines: Array<{ asset: Asset; entry: LedgerEntryResult }> = [];
+        assets.forEach((asset, i) => {
+          const entry = byKey.get((trustlineKeys[i] as xdr.LedgerKey).toXDR("base64"));
+          if (entry && entry.val.type === "trustline") {
+            trustlines.push({ asset, entry });
+          }
+        });
+
+        const horizon = accountFromEntry(id, account.val.account, trustlines, {
+          asOfLedger: result.latestLedger,
+          lastModifiedLedger: account.lastModifiedLedgerSeq ?? 0,
+        });
+        if (horizon.port_completeness.balances === "incomplete" && this.options.incompleteAccounts === "error") {
+          throw new PortError(501, "Incomplete Account Data");
+        }
+        return horizon;
       },
     };
   }
@@ -70,35 +115,88 @@ export class PortClient {
   payments() {
     return {
       /** The payments of the recent ledgers. */
-      all: async (): Promise<HorizonPayment[]> => {
-        const page = await this.backend.getEvents({ filters: [{ type: "system" }], limit: 200 });
+      all: async (account?: string): Promise<HorizonPayment[]> => {
+        if (account !== undefined && !StrKey.isValidEd25519PublicKey(account)) {
+          throw new PortError(400, "Bad Request");
+        }
+        const latest = await this.backend.getLatestLedger();
         const events = await this.backend.getEvents({
-          filters: [{ type: "system" }],
-          startLedger: Math.max(1, page.oldestLedger),
-          endLedger: page.latestLedger,
+          filters: transferFilters(account),
+          startLedger: Math.max(1, latest.sequence - RECENT_LEDGERS),
           limit: 200,
         });
-        return paymentsFromEvents(events.events as ReadonlyArray<RpcEvent>);
+        const { payments } = await resolvePayments(this.backend, events.events, {
+          ...(this.options.networkPassphrase ? { networkPassphrase: this.options.networkPassphrase } : {}),
+        });
+        return payments;
       },
     };
   }
 }
 
-/** Build the account object Horizon returns from an account entry. */
+/** How far back the unpaginated payment list looks. Paging arrives in week 03. */
+const RECENT_LEDGERS = 720;
+
+/** Trustline flags (stellar-core `TrustLineFlags`). */
+const TRUSTLINE_AUTHORIZED = 1;
+const TRUSTLINE_AUTHORIZED_TO_MAINTAIN_LIABILITIES = 2;
+const TRUSTLINE_CLAWBACK_ENABLED = 4;
+
+/** Parse the configured trustline assets; a bad entry is a configuration error. */
+function trustlineAssets(list: readonly string[]): Asset[] {
+  return list.map((text) => {
+    const parsed = parseSep11Asset(text);
+    if (!parsed || parsed.asset_type === "native") {
+      throw new Error("trustlineAssets: not an issued SEP-11 asset: " + text);
+    }
+    return new Asset(parsed.asset_code as string, parsed.asset_issuer as string);
+  });
+}
+
+function liabilitiesOf(ext: { type: string; v1?: { liabilities: { buying: bigint; selling: bigint } } }) {
+  const l = ext.type === "v1" && ext.v1 ? ext.v1.liabilities : { buying: 0n, selling: 0n };
+  return { buying_liabilities: formatStroops(BigInt(l.buying)), selling_liabilities: formatStroops(BigInt(l.selling)) };
+}
+
+/**
+ * Build the account object Horizon returns from an account entry and the
+ * trustlines that were found for it.
+ *
+ * RPC cannot enumerate trustlines. The balance list is reported `complete`
+ * only when the subentry count is fully explained by the signers and the
+ * trustlines that were found; otherwise it is `incomplete` (ADR-002 §4).
+ */
 export function accountFromEntry(
   id: string,
   entry: xdr.AccountEntry,
-  latestLedger: number,
-  latestLedgerCloseTimestamp: string,
+  trustlines: ReadonlyArray<{ asset: Asset; entry: LedgerEntryResult }>,
+  snapshot: { asOfLedger: number; lastModifiedLedger: number },
 ): HorizonAccount {
-  const balances: HorizonAccount["balances"] = [
-    {
-      asset_type: "native",
-      balance: BigInt(entry.balance).toString(),
-      buying_liabilities: "0",
-      selling_liabilities: "0",
-    },
-  ];
+  const balances: HorizonBalance[] = [];
+  let trustlineSubentries = 0;
+  for (const { asset, entry: result } of trustlines) {
+    if (result.val.type !== "trustline") continue;
+    const tl = result.val.trustLine;
+    trustlineSubentries += 1;
+    balances.push({
+      balance: formatStroops(BigInt(tl.balance)),
+      limit: formatStroops(BigInt(tl.limit)),
+      ...liabilitiesOf(tl.ext as never),
+      last_modified_ledger: result.lastModifiedLedgerSeq ?? 0,
+      is_authorized: (tl.flags & TRUSTLINE_AUTHORIZED) !== 0,
+      is_authorized_to_maintain_liabilities: (tl.flags & TRUSTLINE_AUTHORIZED_TO_MAINTAIN_LIABILITIES) !== 0,
+      is_clawback_enabled: (tl.flags & TRUSTLINE_CLAWBACK_ENABLED) !== 0,
+      asset_type: asset.getAssetType(),
+      asset_code: asset.getCode(),
+      asset_issuer: asset.getIssuer(),
+    });
+  }
+  // Horizon lists the native balance last.
+  balances.push({
+    balance: formatStroops(BigInt(entry.balance)),
+    ...liabilitiesOf(entry.ext as never),
+    asset_type: "native",
+  });
 
   const signers: Array<{ key: string; weight: number; type: string }> = [];
   for (const signer of entry.signers) {
@@ -111,15 +209,18 @@ export function accountFromEntry(
     });
   }
 
+  const subentries = Number(entry.numSubEntries);
+  const complete = subentries === entry.signers.length + trustlineSubentries;
+
   return {
     id,
     account_id: id,
     sequence: BigInt(entry.seqNum).toString(),
     balances,
     data: {},
-    subentry_count: Number(entry.numSubEntries),
-    last_modified_ledger: latestLedger,
-    last_modified_time: latestLedgerCloseTimestamp,
+    subentry_count: subentries,
+    last_modified_ledger: snapshot.lastModifiedLedger,
+    last_modified_time: "",
     num_signatures: signers.length,
     signers,
     flags: {
@@ -127,6 +228,10 @@ export function accountFromEntry(
       auth_revocable: (entry.flags & AuthRevocableFlag) !== 0,
       auth_immutable: (entry.flags & AuthImmutableFlag) !== 0,
       auth_clawback_enabled: (entry.flags & AuthClawbackEnabledFlag) !== 0,
+    },
+    port_completeness: {
+      balances: complete ? "complete" : "incomplete",
+      as_of_ledger: snapshot.asOfLedger,
     },
   };
 }
@@ -139,13 +244,19 @@ export function createPortServer(client: PortClient, options: PortOptions = {}):
     handle(client, options, request, response).catch((error: unknown) => {
       const status = error instanceof PortError ? error.status : 500;
       writeJson(response, status, {
-        type: "https://stellar.org/horizon-errors/" + (status === 404 ? "not_found" : "internal_server_error"),
+        type: "https://stellar.org/horizon-errors/" + (ERROR_TYPES[status] ?? "server_error"),
         title: error instanceof Error ? error.message : "Internal Server Error",
         status,
       });
     });
   });
 }
+
+const ERROR_TYPES: Readonly<Record<number, string>> = {
+  400: "bad_request",
+  404: "not_found",
+  501: "not_implemented",
+};
 
 async function handle(
   client: PortClient,
@@ -176,7 +287,10 @@ async function handle(
       "cache-control": "no-cache",
       connection: "keep-alive",
     });
-    const stream = createPaymentStream(client.backend, { startLedger: 0 });
+    const stream = createPaymentStream(client.backend, {
+      startLedger: 0,
+      ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
+    });
     for await (const payment of stream) {
       response.write(formatPaymentFrame(payment));
     }
@@ -193,12 +307,7 @@ async function handle(
   const paymentsMatch = /^\/accounts\/([^/]+)\/payments$/.exec(path);
   if (paymentsMatch) {
     const accountId = decodeURIComponent(paymentsMatch[1] as string);
-    const payments = await client.payments().all();
-    writeJson(
-      response,
-      200,
-      payments.filter((payment) => payment.from === accountId || payment.to === accountId),
-    );
+    writeJson(response, 200, await client.payments().all(accountId));
     return;
   }
 
