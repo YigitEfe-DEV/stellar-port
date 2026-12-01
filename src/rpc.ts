@@ -32,6 +32,15 @@ export interface RpcBackend {
   }>;
   /** A transaction, by hash. */
   getTransaction(hash: string): Promise<RpcTransaction>;
+  /**
+   * Consecutive transactions in application order. `cursor` is exclusive and
+   * cannot be combined with `startLedger`; `limit` is at most 200. Verified on
+   * RPC 30.0.1: to start at transaction (L, a), pass toid(L, a, 0) - 1.
+   */
+  getTransactions(request: { startLedger?: number; cursor?: string; limit: number }): Promise<{
+    transactions: ReadonlyArray<RpcTransaction & { txHash: string; ledger: number; applicationOrder: number }>;
+    cursor: string;
+  }>;
 }
 
 /** A ledger entry as getLedgerEntries returns it. */
@@ -105,6 +114,9 @@ export function sdkRpcBackend(server: {
     oldestLedger: number;
   }>;
   getTransaction(hash: string): Promise<unknown>;
+  getTransactions(request: unknown): Promise<unknown>;
+  /** The unparsed variant; avoids decoding ~30 KB of metadata per transaction. */
+  _getTransactions?(request: unknown): Promise<unknown>;
 }): RpcBackend {
   return {
     getLedgerEntries: (...keys) => server.getLedgerEntries(...keys),
@@ -112,5 +124,13 @@ export function sdkRpcBackend(server: {
     getHealth: () => server.getHealth(),
     getEvents: (request) => server.getEvents(request) as Promise<never>,
     getTransaction: (hash) => server.getTransaction(hash) as Promise<RpcTransaction>,
+    getTransactions: ({ startLedger, cursor, limit }) => {
+      const request = {
+        ...(startLedger !== undefined ? { startLedger } : {}),
+        pagination: { limit, ...(cursor !== undefined ? { cursor } : {}) },
+      };
+      const call = server._getTransactions ? server._getTransactions(request) : server.getTransactions(request);
+      return call as ReturnType<RpcBackend["getTransactions"]>;
+    },
   };
 }

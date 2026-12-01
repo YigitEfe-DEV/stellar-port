@@ -149,3 +149,44 @@ Known cost: classification needs one `getTransaction` per distinct transaction
 (8 in flight). The global feed `order=desc&limit=200` took about 15 s on
 testnet; account feeds take 1–3 s. Batching with `getTransactions` is week 04.
 Transfers with a contract on either side are skipped without a lookup.
+
+## Week 04 status (2026-12-02): transaction lookup batching
+
+Classifying a transfer needs its transaction envelope. Week 03 fetched every
+candidate with `getTransaction`. Week 04:
+
+* **Ledger-span sweeps.** For each ledger with two or more candidate
+  transactions, one `getTransactions` call fetches exactly the
+  application-order span between the first and last candidate
+  (`cursor = toid(L, first, 0) − 1`, `limit = last − first + 1`, split at 200).
+  Ledgers with a single candidate keep `getTransaction`: a sweep carries about
+  30 KB of metadata per transaction, a single lookup about 2.7 KB.
+* **Raw responses.** The SDK adapter calls `_getTransactions`, so the metadata
+  of swept transactions is not decoded; only envelopes are.
+* **Fallback.** A failed sweep, or a sweep that misses a hash, falls back to
+  `getTransaction` for exactly the missing hashes.
+* **Resolve only what the page needs.** Events of a window are resolved in
+  chunks from the end the page reads from, and resolution stops once `limit`
+  records are found. Before this, a 50-record account page resolved all 335
+  candidates of its window.
+
+RPC facts verified on testnet (RPC 30.0.1): `getTransactions` limit ≤ 200;
+`cursor` and `startLedger` cannot be combined; the cursor is exclusive and the
+returned cursor is `toid(L, a, 1)` of the last transaction.
+
+Measured on testnet, same code paths, 2026-12-02:
+
+| Query | Week 03 | Week 04 |
+| --- | --- | --- |
+| Fixed 2 000 transfer events (194 ledgers): lookups | 610 calls, 12.5 s | 186 calls (140 sweeps), 4.3 s |
+| `/payments?order=desc&limit=200` | 15.2 s | 8.5 s |
+| `/payments?limit=10` | 6.2 s | 1.1 s |
+| `/accounts/{busy}/payments?order=desc&limit=50` | 7.1 s | 2.7 s |
+
+Correctness: batched and unbatched resolution return identical records
+(fake RPC, testnet fixture, and the live 2 000-event slice); account pages,
+including an ascending page from a cursor, are still byte-identical to
+horizon-testnet with links.
+
+Not batched: a sweep spanning several ledgers. With ~12 transactions per
+testnet ledger it would carry many unneeded envelopes and their metadata.

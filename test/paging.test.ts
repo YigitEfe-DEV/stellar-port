@@ -169,6 +169,24 @@ describe("fetchPaymentPage", () => {
   });
 });
 
+describe("lookup cost", () => {
+  it("resolves only as much of a window as the page needs", async () => {
+    // 300 payments, one per ledger: no sweep possible, every candidate costs a getTransaction.
+    const rpc = new FakeRpc(1_000, 1_400);
+    for (let i = 0; i < 300; i++) {
+      rpc.addPaymentTransaction(1_001 + i, 1, [{ from: A, to: B, stroops: 1n }]);
+    }
+    const desc = await fetchPaymentPage(rpc, q({ limit: 5, order: "desc" }), A, opts);
+    expect(desc.records).toHaveLength(5);
+    expect(rpc.count("getTransaction")).toBeLessThanOrEqual(64);
+
+    const before = rpc.count("getTransaction");
+    const asc = await fetchPaymentPage(rpc, q({ limit: 5 }), A, opts);
+    expect(asc.records).toHaveLength(5);
+    expect(rpc.count("getTransaction") - before).toBeLessThanOrEqual(64);
+  });
+});
+
 describe("rpcCursorAfter", () => {
   it("sits after every event of the Horizon operation", () => {
     // Horizon 25890939033620481 = ledger 6028204, tx 1, op 1 → RPC prefix ...620480.

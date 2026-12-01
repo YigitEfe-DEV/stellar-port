@@ -10,6 +10,7 @@ import {
 import { parseAmount } from "./amount.js";
 import { decodeAssetEvent, paymentFromEvent, type HorizonPayment, type OperationContext } from "./horizon.js";
 import type { EventFilter, RpcBackend, RpcEvent, RpcTransaction } from "./rpc.js";
+import { encodeToid } from "./toid.js";
 
 /**
  * Build Horizon payment records out of RPC events.
@@ -54,13 +55,15 @@ export function transferFilters(account?: string): EventFilter[] {
 
 /** Resolve the classic payments in a list of events, in event order. */
 export async function resolvePayments(
-  backend: Pick<RpcBackend, "getTransaction">,
+  backend: Pick<RpcBackend, "getTransaction"> & Partial<Pick<RpcBackend, "getTransactions">>,
   events: ReadonlyArray<RpcEvent>,
   options: {
     networkPassphrase?: string;
     transactions?: Map<string, Promise<ParsedTransaction | undefined>>;
-    /** How many getTransaction calls may run at once. */
+    /** How many RPC lookups may run at once. */
     concurrency?: number;
+    /** Use getTransactions for ledgers with several candidates (default true when available). */
+    batch?: boolean;
   } = {},
 ): Promise<ResolveResult> {
   const cache = options.transactions ?? new Map<string, Promise<ParsedTransaction | undefined>>();
@@ -97,8 +100,31 @@ export async function resolvePayments(
     }
     return parsed;
   };
-  const hashes = [...new Set(candidates.filter((c) => c.isCandidate).map((c) => c.event.txHash as string))];
-  await mapLimit(hashes, options.concurrency ?? 8, fetch);
+  const needed = new Map<string, Needed>();
+  for (const { event, isCandidate } of candidates) {
+    const hash = event.txHash as string;
+    if (isCandidate && !cache.has(hash)) {
+      needed.set(hash, { hash, ledger: event.ledger, order: event.transactionIndex });
+    }
+  }
+  const concurrency = options.concurrency ?? 8;
+  if (backend.getTransactions && options.batch !== false) {
+    const sweep = backend.getTransactions.bind(backend);
+    await mapLimit(sweepJobs([...needed.values()]), concurrency, async (job) => {
+      try {
+        const page = await sweep({ cursor: job.cursor, limit: job.limit });
+        for (const tx of page.transactions) {
+          if (!cache.has(tx.txHash)) {
+            cache.set(tx.txHash, Promise.resolve(safeParse(tx, passphrase)));
+          }
+        }
+      } catch {
+        // Fall through: the hashes of a failed sweep are fetched one by one.
+      }
+    });
+  }
+  // Singles, and anything a sweep did not return, go through getTransaction.
+  await mapLimit([...needed.keys()], concurrency, fetch);
 
   for (const { event, decoded, isCandidate } of candidates) {
     if (!decoded) {
@@ -132,6 +158,62 @@ export async function resolvePayments(
   }
 
   return { payments, skipped };
+}
+
+interface Needed {
+  readonly hash: string;
+  readonly ledger: number;
+  /** 1-based application order, as RPC reports `transactionIndex`. */
+  readonly order: number;
+}
+
+/** getTransactions returns at most this many transactions per call. */
+const SWEEP_MAX = 200;
+
+/**
+ * Plan getTransactions calls: per ledger with at least two candidate
+ * transactions, fetch exactly the application-order span from the first to
+ * the last candidate, split so no call exceeds 200. A ledger with a single
+ * candidate stays a getTransaction: a sweep carries ~30 KB of metadata per
+ * transaction (testnet, 2026-12-02).
+ */
+export function sweepJobs(needed: ReadonlyArray<{ ledger: number; order: number }>): Array<{ cursor: string; limit: number }> {
+  const byLedger = new Map<number, Set<number>>();
+  for (const n of needed) {
+    const orders = byLedger.get(n.ledger) ?? new Set<number>();
+    orders.add(n.order);
+    byLedger.set(n.ledger, orders);
+  }
+  const jobs: Array<{ cursor: string; limit: number }> = [];
+  for (const [ledger, set] of [...byLedger].sort((a, b) => a[0] - b[0])) {
+    if (set.size < 2) continue;
+    const orders = [...set].sort((a, b) => a - b);
+    let from = orders[0] as number;
+    let to = from;
+    for (const order of orders) {
+      if (order - from + 1 > SWEEP_MAX) {
+        jobs.push(sweepJob(ledger, from, to));
+        from = order;
+      }
+      to = order;
+    }
+    jobs.push(sweepJob(ledger, from, to));
+  }
+  return jobs;
+}
+
+function sweepJob(ledger: number, from: number, to: number): { cursor: string; limit: number } {
+  // The cursor is exclusive: toid(L, a, 0) - 1 starts at transaction (L, a).
+  const cursor = encodeToid({ ledger, transactionOrder: from, operationOrder: 0 }) - 1n;
+  return { cursor: cursor.toString(), limit: to - from + 1 };
+}
+
+function safeParse(tx: RpcTransaction, passphrase: string): ParsedTransaction | undefined {
+  try {
+    return parseTransaction(tx, passphrase);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The operations of a transaction, in envelope order. */

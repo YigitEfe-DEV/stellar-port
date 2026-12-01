@@ -57,9 +57,23 @@ export class FakeRpc implements RpcBackend {
     }
     const built = builder.setTimeout(0).build();
     const hash = built.hash().toString("hex");
-    this.transactions.set(hash, { status: "SUCCESS", txHash: hash, envelopeXdr: built.toEnvelope().toXDR("base64") });
+    this.transactions.set(hash, {
+      status: "SUCCESS",
+      txHash: hash,
+      ledger,
+      applicationOrder: tx,
+      envelopeXdr: built.toEnvelope().toXDR("base64"),
+    });
     payments.forEach((p, op) => this.addEvent(ledger, tx, op, hash, p.from, p.to, p.stroops));
     return hash;
+  }
+
+  /** Add transactions without payment events, so a ledger has realistic neighbours. */
+  addOtherTransactions(ledger: number, orders: readonly number[]): void {
+    for (const order of orders) {
+      const hash = (ledger.toString(16) + "-" + order).padStart(64, "e");
+      this.transactions.set(hash, { status: "SUCCESS", txHash: hash, ledger, applicationOrder: order });
+    }
   }
 
   /** Add a SAC transfer emitted by a contract call (contract on one side). */
@@ -141,6 +155,31 @@ export class FakeRpc implements RpcBackend {
   async getTransaction(hash: string): Promise<RpcTransaction> {
     this.calls.push({ method: "getTransaction", params: hash });
     return this.transactions.get(hash) ?? { status: "NOT_FOUND" };
+  }
+
+  /** Exclusive TOID cursor or startLedger, never both; at most 200 per call. */
+  async getTransactions(request: { startLedger?: number; cursor?: string; limit: number }) {
+    this.calls.push({ method: "getTransactions", params: request });
+    if (request.cursor !== undefined && request.startLedger !== undefined) {
+      throw new Error("-32600 startLedger and cursor cannot both be set");
+    }
+    if (request.limit > 200) {
+      throw new Error("-32600 limit must not exceed 200");
+    }
+    const after =
+      request.cursor !== undefined
+        ? BigInt(request.cursor)
+        : encodeToid({ ledger: request.startLedger ?? this.oldestLedger, transactionOrder: 0, operationOrder: 0 });
+    const all = [...this.transactions.values()]
+      .map((t) => ({ ...t, toid: encodeToid({ ledger: t.ledger!, transactionOrder: t.applicationOrder!, operationOrder: 0 }) }))
+      .filter((t) => t.toid > after)
+      .sort((a, b) => (a.toid < b.toid ? -1 : 1))
+      .slice(0, request.limit);
+    const last = all.at(-1);
+    return {
+      transactions: all.map(({ toid: _toid, ...t }) => t as RpcTransaction & { txHash: string; ledger: number; applicationOrder: number }),
+      cursor: last ? (last.toid + 1n).toString() : (request.cursor ?? ""),
+    };
   }
 
   async getLedgerEntries() {

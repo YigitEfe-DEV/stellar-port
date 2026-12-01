@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Contract, Networks, xdr } from "@stellar/stellar-sdk";
 import { symbolOf } from "../src/horizon.js";
-import { resolvePayments } from "../src/payments.js";
+import { parseTransaction, resolvePayments } from "../src/payments.js";
 import type { RpcEvent, RpcTransaction } from "../src/rpc.js";
 import { accountFromEntry } from "../src/server.js";
 
@@ -96,6 +96,40 @@ describe("testnet fixtures 2026-12-01", () => {
       )
       .map(({ _links, ...record }: { _links: unknown }) => record);
     expect(payments).toEqual(horizon);
+  });
+
+  // Week 04: the same parity when lookups go through a getTransactions sweep,
+  // served from the raw RPC response of the anchor ledger.
+  it("match Horizon when transactions come from a getTransactions sweep", async () => {
+    type Tx = RpcTransaction & { txHash: string; ledger: number; applicationOrder: number };
+    const page = load("rpc/getTransactions_anchor.json").body.result.transactions as Tx[];
+    const calls = { single: 0, sweep: 0 };
+    const batching = {
+      getTransaction: async (hash: string) => {
+        calls.single++;
+        return backend.getTransaction(hash);
+      },
+      getTransactions: async ({ cursor, limit }: { cursor?: string; limit: number }) => {
+        calls.sweep++;
+        const after = BigInt(cursor ?? "0");
+        const txs = page
+          .filter((t) => ((BigInt(t.ledger) << 32n) | (BigInt(t.applicationOrder) << 12n)) > after)
+          .slice(0, limit);
+        return { transactions: txs, cursor: "" };
+      },
+    };
+    const all = rawEvents.map(parse);
+    const unbatched = await resolvePayments(backend, all, { networkPassphrase: Networks.TESTNET, batch: false });
+    const batched = await resolvePayments(batching, all, { networkPassphrase: Networks.TESTNET });
+    expect(batched.payments).toEqual(unbatched.payments);
+    expect(batched.payments.length).toBeGreaterThan(0);
+    // The anchor ledger has a single account-to-account transfer, so the
+    // planner keeps one getTransaction instead of a ~30 KB/tx sweep.
+    expect(calls).toEqual({ single: 1, sweep: 0 });
+    // Every transaction of a real sweep response parses, failed ones included.
+    for (const tx of page) {
+      expect(parseTransaction(tx, Networks.TESTNET)).toBeDefined();
+    }
   });
 
   // D4: the native balance in Horizon units, from a real account entry.

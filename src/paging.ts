@@ -45,6 +45,8 @@ export interface PagingOptions {
    * ledger on testnet).
    */
   readonly initialWindow?: number;
+  /** Batch transaction lookups with getTransactions (default true). */
+  readonly batch?: boolean;
 }
 
 const RPC_MAX_LIMIT = 10_000;
@@ -72,7 +74,11 @@ export async function fetchPaymentPage(
     budget: options.maxCalls ?? 20,
     initialWindow: options.initialWindow ?? (account !== undefined ? 1024 : 16),
     eventsPerCall: Math.min(options.eventsPerCall ?? 1000, RPC_MAX_LIMIT),
-    resolve: (events) => resolvePayments(backend, events, { ...passphrase(options), transactions }),
+    resolve: (events) => resolvePayments(backend, events, {
+        ...passphrase(options),
+        transactions,
+        ...(options.batch === false ? { batch: false } : {}),
+      }),
   };
 
   // Resolve the request cursor to an exclusive TOID bound.
@@ -156,12 +162,11 @@ async function scanAscending(ctx: ScanContext, bound: bigint | undefined, limit:
       ...(cursor !== undefined ? { cursor } : { startLedger: ctx.health.oldestLedger }),
       limit: ctx.eventsPerCall,
     });
-    const { payments } = await ctx.resolve(page.events);
-    for (const payment of payments) {
-      if (bound === undefined || BigInt(payment.paging_token) > bound) {
-        records.push(payment);
-      }
-    }
+    records.push(
+      ...(await resolveUntil(ctx, page.events, limit - records.length, "oldest-first", (p) =>
+        bound === undefined || BigInt(p.paging_token) > bound,
+      )),
+    );
     if (records.length >= limit) {
       return { records: records.slice(0, limit), truncated: false };
     }
@@ -187,8 +192,9 @@ async function scanDescending(ctx: ScanContext, bound: bigint | undefined, limit
     if (events === undefined) {
       break; // budget ran out inside the window; its partial events are dropped
     }
-    const { payments } = await ctx.resolve(events);
-    const inRange = payments.filter((p) => bound === undefined || BigInt(p.paging_token) < bound);
+    const inRange = await resolveUntil(ctx, events, limit - collected.length, "newest-first", (p) =>
+      bound === undefined || BigInt(p.paging_token) < bound,
+    );
     collected = [...inRange, ...collected];
     end = start;
     if (collected.length >= limit) {
@@ -204,6 +210,36 @@ async function scanDescending(ctx: ScanContext, bound: bigint | undefined, limit
   // Budget exhausted: resume before the first ledger not yet scanned.
   const position = encodeToid({ ledger: end, transactionOrder: 0, operationOrder: 0 }).toString();
   return { records, position, truncated: true };
+}
+
+/**
+ * Resolve events in chunks, starting from the end the page is read from, and
+ * stop once `need` payments are found. A window can hold hundreds of
+ * candidate transactions while a page needs ten: resolving all of them was
+ * the main cost of a page (testnet 2026-12-02: 335 lookups for 50 records).
+ * Returns the payments in ascending order.
+ */
+async function resolveUntil(
+  ctx: ScanContext,
+  events: readonly RpcEvent[],
+  need: number,
+  direction: "oldest-first" | "newest-first",
+  keep: (payment: HorizonPayment) => boolean,
+): Promise<HorizonPayment[]> {
+  const chunk = Math.max(need * 2, 64);
+  let found: HorizonPayment[] = [];
+  if (direction === "oldest-first") {
+    for (let i = 0; i < events.length && found.length < need; i += chunk) {
+      const { payments } = await ctx.resolve(events.slice(i, i + chunk));
+      found = [...found, ...payments.filter(keep)];
+    }
+    return found;
+  }
+  for (let end = events.length; end > 0 && found.length < need; end -= chunk) {
+    const { payments } = await ctx.resolve(events.slice(Math.max(0, end - chunk), end));
+    found = [...payments.filter(keep), ...found];
+  }
+  return found;
 }
 
 /** Every matching event with `start <= ledger < end`, or undefined if the budget ran out. */
