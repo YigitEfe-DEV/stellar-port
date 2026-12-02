@@ -1,5 +1,5 @@
 /**
- * @stellar-forge/port
+ * stellar-port
  *
  * A bridge between the Horizon API and Stellar RPC. Horizon is being retired and
  * Stellar RPC does not speak the Horizon protocol, so an application that talks

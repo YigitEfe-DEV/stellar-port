@@ -1,7 +1,7 @@
 {
-  "name": "@stellar-forge/port",
+  "name": "stellar-port",
   "version": "0.1.0",
-  "description": "Horizon-compatible REST facade over Stellar RPC, with an SSE event bridge and a codemod for migrating legacy Horizon clients.",
+  "description": "The verified migration layer from Horizon to Stellar RPC: a Horizon-compatible REST and SSE facade over RPC, plus a codemod for migrating Horizon clients.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,6 +10,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
+    "stellar-port": "./dist/cli.js",
     "sf-port": "./dist/cli.js"
   },
   "exports": {
@@ -51,6 +52,7 @@
     "horizon",
     "rpc",
     "migration",
-    "sse"
+    "sse",
+    "cap-67"
   ]
 }

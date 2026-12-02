@@ -11,7 +11,7 @@ import { sdkRpcBackend } from "./rpc.js";
 
 const program = new Command();
 program
-  .name("sf-port")
+  .name("stellar-port")
   .description("a Horizon compatible bridge in front of Stellar RPC")
   .version("0.1.0");
 

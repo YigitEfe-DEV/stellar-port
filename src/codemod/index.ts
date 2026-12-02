@@ -39,7 +39,7 @@ export function migrateSource(source: string): CodemodResult {
     changes.push({
       kind: "import",
       before: match.trim(),
-      after: "import { PortClient } from " + String.fromCharCode(34) + "@stellar-forge/port" + String.fromCharCode(34) + ";",
+      after: "import { PortClient } from " + String.fromCharCode(34) + "stellar-port" + String.fromCharCode(34) + ";",
     });
     const rest = (before + after).replace(/\bHorizon\b/, "").replace(/,\s*,/g, ",").trim();
     const names = rest
@@ -52,7 +52,7 @@ export function migrateSource(source: string): CodemodResult {
       importNames.join(", ") +
       " } from " +
       String.fromCharCode(34) +
-      "@stellar-forge/port" +
+      "stellar-port" +
       String.fromCharCode(34) +
       ";"
     );

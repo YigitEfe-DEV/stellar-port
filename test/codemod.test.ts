@@ -5,7 +5,7 @@ describe("migrateSource", () => {
   it("rewrites the import", () => {
     const result = migrateSource('import { Horizon } from "@stellar/stellar-sdk";');
     expect(result.source).toContain("PortClient");
-    expect(result.source).toContain("@stellar-forge/port");
+    expect(result.source).toContain("stellar-port");
     expect(result.source).not.toContain("Horizon");
   });
 
