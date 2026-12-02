@@ -8,7 +8,7 @@
  * response. Nothing here is synthetic.
  *
  * Usage:
- *   node packages/port/scripts/capture-fixtures.mjs [outDir]
+ *   node scripts/capture-fixtures.mjs [outDir]
  *
  * Environment:
  *   HORIZON_URL  default https://horizon-testnet.stellar.org
