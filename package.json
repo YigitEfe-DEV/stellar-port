@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "The verified migration layer from Horizon to Stellar RPC: a Horizon-compatible REST and SSE facade over RPC, plus a codemod for migrating Horizon clients.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YigitEfe-DEV/stellar-port.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.10"
