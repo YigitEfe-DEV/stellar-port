@@ -8,6 +8,7 @@ import { ledgerMetaIndex } from "./accounts/meta-index.js";
 import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
+import { registerMigrationCommands } from "./migration/cli.js";
 
 const program = new Command();
 program
@@ -115,5 +116,7 @@ program
       process.stderr.write(file + ": " + result.changes.length + " changes\n");
     }
   });
+
+registerMigrationCommands(program);
 
 program.parse();
