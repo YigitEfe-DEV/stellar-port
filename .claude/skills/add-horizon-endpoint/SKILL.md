@@ -35,5 +35,6 @@ Work in this order. Each step has a test before the next.
 
 - `POST /transactions` or any submission path: Port is read only. Any change
   here needs an ADR and must guarantee one submission per client request.
-- Endpoints RPC cannot serve cheaply: return the documented
-  `unsupported_endpoint` problem, do not fake an empty list.
+- Endpoints RPC cannot serve cheaply: return an explicit problem, never a
+  fake empty list. The matrix plans an `unsupported_endpoint` problem type; it
+  does not exist in `src/errors.ts` yet, so adding it is its own change.
