@@ -1,10 +1,12 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer, get as httpGet, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Networks } from "@stellar/stellar-sdk";
+import { migrateSource } from "../src/codemod/index.js";
 
 /**
  * Graceful shutdown of the real CLI (`src/cli.ts serve`) in a child process,
@@ -210,5 +212,41 @@ describe("--log-level (child process)", () => {
   it("refuses an unknown level", async () => {
     const rpcUrl = await fakeRpcNode(() => 0);
     await expect(startPort(rpcUrl, ["--log-level", "verbose"])).rejects.toThrow(/--log-level must be debug, info, warn or error/);
+  });
+});
+
+describe("codemod --target (child process)", () => {
+  const SOURCE = 'import { Horizon } from "@stellar/stellar-sdk";\nconst server = new Horizon.Server(url);\n';
+  const migrate = migrateSource as (source: string, options?: { target?: "port" | "rpc" }) => ReturnType<typeof migrateSource>;
+  // The RPC target is Person 2's work on main; before the merge this branch
+  // ignores the option, so the rpc case runs only where it is implemented.
+  const rpcSupported = migrate(SOURCE, { target: "rpc" }).source !== migrate(SOURCE).source;
+
+  function codemod(args: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), "port-codemod-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, "app.ts");
+    writeFileSync(file, SOURCE);
+    const run = spawnSync(process.execPath, [VITE_NODE, "src/cli.ts", "codemod", ...args, file], { cwd: ROOT, encoding: "utf8" });
+    return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+  }
+
+  it("defaults to the port target", () => {
+    const byDefault = codemod([]);
+    expect(byDefault.status).toBe(0);
+    expect(byDefault.stdout).toBe(migrate(SOURCE).source);
+    expect(codemod(["--target", "port"]).stdout).toBe(byDefault.stdout);
+  });
+
+  it("refuses an unknown target", () => {
+    const run = codemod(["--target", "horizon"]);
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain("--target must be port or rpc");
+  });
+
+  it.skipIf(!rpcSupported)("passes --target rpc to migrateSource", () => {
+    const run = codemod(["--target", "rpc"]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(migrate(SOURCE, { target: "rpc" }).source);
   });
 });

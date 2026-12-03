@@ -182,10 +182,18 @@ program
   .description("migrate a source file from the Horizon client to the bridge")
   .argument("<files...>", "the files to migrate")
   .option("--write", "write the result back to the file")
-  .action((files: string[], options: { write?: boolean }) => {
+  .option("--target <target>", "port: rewrite to the Port client; rpc: rewrite the simplest cases to rpc.Server", "port")
+  .action((files: string[], options: { write?: boolean; target: string }) => {
+    if (options.target !== "port" && options.target !== "rpc") {
+      throw new Error("--target must be port or rpc");
+    }
+    const target = options.target;
+    // `migrateSource(source, { target })` is Person 2's signature on main
+    // (CodemodOptions). Typed locally so this branch compiles before the merge.
+    const migrate = migrateSource as (source: string, options?: { readonly target?: "port" | "rpc" }) => ReturnType<typeof migrateSource>;
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      const result = migrateSource(source);
+      const result = migrate(source, { target });
       if (options.write) {
         writeFileSync(file, result.source);
       } else {
