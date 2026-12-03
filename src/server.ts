@@ -3,14 +3,48 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { checkProviderNetwork, staticKeyProvider, type AccountDataProvider } from "./accounts/provider.js";
 import { INVALID_ACCOUNT_ID, loadAccount, type PortAccount } from "./accounts/service.js";
 import { probeCapabilities, type CapabilityProbe } from "./capabilities.js";
-import { badRequest, notFound, problemOf } from "./errors.js";
+import { badRequest, beforeHistory, notFound, problemOf, unsupportedEndpoint } from "./errors.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
 import { rootResource } from "./root.js";
 import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
-import { createPaymentStream, formatPaymentFrame } from "./sse.js";
-import { parseToid } from "./toid.js";
+import { createPaymentStream, formatPaymentFrame, formatProblemFrame } from "./sse.js";
+import { decodeToid, parseToid } from "./toid.js";
+
+/**
+ * Horizon routes outside the Payments / Wallet profile
+ * (docs/endpoint-matrix.md "Out of profile"). They answer a documented 501
+ * `unsupported_endpoint`, never 404 or an empty page. Matched on the path
+ * template so the problem names the route, not the raw path.
+ */
+const OUT_OF_PROFILE: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/offers(\/[^/]+(\/trades)?)?$/, "/offers"],
+  [/^\/trades$/, "/trades"],
+  [/^\/effects$/, "/effects"],
+  [/^\/operations(\/[^/]+(\/effects)?)?$/, "/operations"],
+  [/^\/liquidity_pools(\/[^/]+(\/(effects|operations|trades|transactions))?)?$/, "/liquidity_pools"],
+  [/^\/claimable_balances(\/[^/]+(\/(operations|transactions))?)?$/, "/claimable_balances"],
+  [/^\/assets$/, "/assets"],
+  [/^\/order_book$/, "/order_book"],
+  [/^\/trade_aggregations$/, "/trade_aggregations"],
+  [/^\/paths(\/strict-receive|\/strict-send)?$/, "/paths"],
+  [/^\/fee_stats$/, "/fee_stats"],
+  [/^\/accounts$/, "/accounts"],
+  [/^\/accounts\/[^/]+\/(operations|effects|trades|offers|transactions)$/, "/accounts/{id}/$1"],
+  [/^\/accounts\/[^/]+\/data\/[^/]+$/, "/accounts/{id}/data/{key}"],
+  [/^\/ledgers\/[^/]+\/(operations|effects|payments|transactions)$/, "/ledgers/{sequence}/$1"],
+  [/^\/transactions\/[^/]+\/(operations|effects|payments)$/, "/transactions/{hash}/$1"],
+];
+
+/** The out-of-profile route template a path belongs to, if any. */
+export function outOfProfileRoute(path: string): string | undefined {
+  for (const [pattern, template] of OUT_OF_PROFILE) {
+    const match = pattern.exec(path);
+    if (match) return template.replace("$1", match[1] ?? "");
+  }
+  return undefined;
+}
 
 /** The options of the bridge. */
 export interface PortOptions {
@@ -145,6 +179,15 @@ async function handle(
   const url = new URL(request.url ?? "/", "http://placeholder.invalid");
   const path = url.pathname;
 
+  // Port is read only (CLAUDE.md, ADR-001): no route accepts a write.
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    throw unsupportedEndpoint(request.method + " " + path, "Port is read only");
+  }
+  const outOfProfile = outOfProfileRoute(path);
+  if (outOfProfile !== undefined) {
+    throw unsupportedEndpoint(outOfProfile);
+  }
+
   if (path === "/") {
     const configured = options.networkPassphrase ?? client.options.networkPassphrase;
     writeJson(response, 200, await rootResource(client.backend, base, configured));
@@ -211,10 +254,17 @@ async function streamPayments(
     throw badRequest("account_id", INVALID_ACCOUNT_ID);
   }
   const health = await client.backend.getHealth();
-  const start =
-    query.cursor === "" || query.cursor === "now"
-      ? { startLedger: health.latestLedger }
-      : { cursor: rpcCursorAfter(parseToid(query.cursor)) };
+  let start: { startLedger: number } | { cursor: string };
+  if (query.cursor === "" || query.cursor === "now") {
+    start = { startLedger: health.latestLedger };
+  } else {
+    const after = parseToid(query.cursor);
+    // A cursor below the RPC window is an explicit 410 before the stream opens (D17).
+    if (decodeToid(after).ledger < health.oldestLedger) {
+      throw beforeHistory(health.oldestLedger);
+    }
+    start = { cursor: rpcCursorAfter(after) };
+  }
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -230,8 +280,14 @@ async function streamPayments(
   });
   // The response, not the request, reports a client that went away.
   response.on("close", () => stream.close());
-  for await (const payment of stream) {
-    response.write(formatPaymentFrame(payment));
+  try {
+    for await (const payment of stream) {
+      response.write(formatPaymentFrame(payment));
+    }
+  } catch (error) {
+    // D17: the stream ends with the problem instead of retrying forever
+    // silently. A client reconnects with the id of the last frame it got.
+    response.write(formatProblemFrame(problemOf(error)));
   }
   response.end();
 }

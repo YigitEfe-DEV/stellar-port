@@ -255,3 +255,17 @@ Limits: stellar-sdk 17.4 `rpc.Server` takes no per-request `AbortSignal`
 retries; the socket ends at the SDK timeout, which the CLI sets to the same
 value. A concurrency limit for upstream calls is not implemented (only the
 existing per-page `mapLimit`).
+
+## Roadmap week 03 status (2026-12-03, workstream 1): error classes and stream errors
+
+| # | Fix | Guarded by |
+| --- | --- | --- |
+| — | `unsupported_endpoint` (501): every route listed under "Out of profile" in the endpoint matrix, plus account/ledger/transaction sub-collections Port does not serve, answers a problem naming the route template (`extras.endpoint`). Any non-GET/HEAD request is refused the same way with `reason: "Port is read only"`. Unknown paths stay 404 | `errors.test.ts` |
+| — | `upstream_unavailable` (503): `UpstreamError` of kind timeout, unavailable, malformed, method_unavailable, aborted or unknown; `pruned` becomes Horizon's 410 `before_history` with the oldest ledger RPC reported; a JSON-RPC error against Port's own request is 500. The RPC message is not echoed | `errors.test.ts` |
+| D17 | The payment stream no longer swallows errors: transient failures (timeout, unavailable) are retried at most `maxConsecutiveErrors` (5) times in a row; anything else ends the stream with an `event: error` frame carrying the problem. A cursor below `oldestLedger` is a 410 before headers | `errors.test.ts` |
+| new | Silent short pages: a transfer whose transaction lookup failed was counted as `transaction_unavailable` and skipped, so a REST page or the stream could miss a payment during an RPC hiccup. Both now fail with 503 instead (ADR-002 "unknown is not empty") | `errors.test.ts` "fails a payment page whose transaction cannot be read instead of returning it short" |
+
+`unsupported_endpoint` and `upstream_unavailable` are Port types published
+under `https://stellar.org/horizon-errors/`; Horizon never sends them. The
+`event: error` frame is a Port extension; Horizon closes the stream without a
+body.

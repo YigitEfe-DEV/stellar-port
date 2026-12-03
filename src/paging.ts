@@ -1,4 +1,4 @@
-import { beforeHistory } from "./errors.js";
+import { beforeHistory, upstreamUnavailable } from "./errors.js";
 import type { HorizonPayment } from "./horizon.js";
 import { resolvePayments, transferFilters, type ParsedTransaction } from "./payments.js";
 import type { PageQuery } from "./query.js";
@@ -74,11 +74,19 @@ export async function fetchPaymentPage(
     budget: options.maxCalls ?? 20,
     initialWindow: options.initialWindow ?? (account !== undefined ? 1024 : 16),
     eventsPerCall: Math.min(options.eventsPerCall ?? 1000, RPC_MAX_LIMIT),
-    resolve: (events) => resolvePayments(backend, events, {
+    resolve: async (events) => {
+      const resolved = await resolvePayments(backend, events, {
         ...passphrase(options),
         transactions,
         ...(options.batch === false ? { batch: false } : {}),
-      }),
+      });
+      // A transfer whose transaction could not be read may be a payment: a
+      // page without it would be silently short (ADR-002), so fail instead.
+      if (resolved.skipped.transaction_unavailable > 0) {
+        throw upstreamUnavailable("getTransaction", "transaction_unavailable");
+      }
+      return resolved;
+    },
   };
 
   // Resolve the request cursor to an exclusive TOID bound.

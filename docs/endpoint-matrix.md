@@ -20,7 +20,7 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | `cursor` | Decimal TOID string; `now`; garbage → 400 (fixture `error_bad_cursor`) | **Done**: exclusive TOID kept as string/bigint; mapped to RPC `pad19(H−1)-4294967294` | Mapping verified on single- and multi-operation transactions (fake RPC) and on live testnet pages |
 | HAL envelope | `_links.{self,next,prev}`, `_embedded.records[]` | **Done**: identical to Horizon on live testnet with the same base URL | — |
 | SSE | `Accept: text/event-stream` switches a list endpoint to streaming; `Last-Event-ID` / `cursor` resume | Negotiation and start point done; reconnect, backfill, `Last-Event-ID` are week 09 | Precedence of `Last-Event-ID` vs `cursor` to verify |
-| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | **Done** for 400/404/410; `unsupported_endpoint`, `upstream_unavailable` still to add | Exact Horizon status for rate limit (429) to capture |
+| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | **Done** for 400/404/410; **done (2026-12-03)**: 501 `unsupported_endpoint` (out-of-profile routes, any non-GET) and 503 `upstream_unavailable` (`extras.upstream_method`, `extras.reason`). Both are Port extensions under Horizon's type base; Horizon itself never emits them | Exact Horizon status for rate limit (429) to capture |
 | History | Full history (`history_elder_ledger` 128 on testnet) | RPC window only; cursor below it → `410 before_history` (Horizon's own type) | Provider choice (week 05/07) |
 
 ## P0
@@ -52,7 +52,7 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Coverage | RPC retention only. Cursor older than `oldestLedger` → explicit coverage error (RPC returns `-32600`; fixture `rpc/getEvents_pruned`) |
 | Evidence | `horizon/payment_anchor_page`, `horizon/payments_in_ledger`, `horizon/account_from_payments`, `rpc/getEvents_anchor_ledger`, `rpc/getEvents_transfer_only` |
 | Status | `partial`: `payment` operations of successful transactions with HAL, paging in both orders, REST/SSE negotiation; live parity. Missing: other record types, `include_failed=true` (400), `join` (400), SSE reconnect |
-| Current code | D17 open |
+| Current code | D17 fixed: SSE ends with an `event: error` problem frame (pruned cursor, malformed answer, transient failures beyond 5 in a row); cursor below the window → 410 before the stream opens; a transfer whose transaction cannot be read fails the page/stream (503) instead of being skipped |
 
 ## P1
 

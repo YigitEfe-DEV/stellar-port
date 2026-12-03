@@ -12,8 +12,8 @@ Roadmap: `stellar-port-roadmap-kisi-1.md`. Note: the repository's own
 | W02 | `GET /` from `getNetwork`/`getVersionInfo` (D12) | done | `src/root.ts`; `capabilities.test.ts` ("answers the root from getNetwork, getVersionInfo and getHealth (D12)", "uses the node's real passphrase, not the configured one"). `core_supported_protocol_version` listed unavailable |
 | W02 | Tests: network mismatch, timeout, unavailable method, malformed response, pruned ledger | done | `capabilities.test.ts` ("reports a network mismatch, and the CLI gate refuses to serve", "marks a method the node does not implement as unavailable…", "treats a malformed answer as unknown…"); `transport.test.ts` ("reports a pruned ledger…", "rejects a malformed answer…") |
 | W03 | HAL, paging, cursor validation, base URL (D13, D14, D16, D18) | done | `http.test.ts`, `paging.test.ts`, `query.test.ts` |
-| W03 | `unsupported_endpoint`, `upstream_unavailable` problems | open | matrix row "Errors" |
-| W03 | Stream errors surface (D17) | open | `src/sse.ts` |
+| W03 | `unsupported_endpoint`, `upstream_unavailable` problems | done | `src/errors.ts`, `src/server.ts` `outOfProfileRoute`; `errors.test.ts` ("answers %s with a documented 501, never an empty page", "refuses every write: Port is read only", "answers 503 when the RPC node is down", "maps an unclassified transport error, a pruned range and an RPC error", "fails a payment page whose transaction cannot be read instead of returning it short") |
+| W03 | Stream errors surface (D17) | done | `src/sse.ts`; `errors.test.ts` ("ends the SSE stream with an error frame when the cursor is pruned upstream", "answers 410 before opening a stream from a cursor below the RPC window", "retries transient failures a bounded number of times, then fails", "recovers from a transient failure and keeps streaming"). Reconnect/backfill stays W09 |
 | W03 | JSON Schema / OpenAPI, profile manifest | open | |
 | W04 | `GET /transactions/{hash}` as Horizon record (D15) | open | returns raw RPC object |
 | W04 | `GET /transactions`, `GET /ledgers`, `GET /ledgers/{seq}` | open | |
