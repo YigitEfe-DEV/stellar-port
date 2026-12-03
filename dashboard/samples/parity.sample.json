@@ -35,7 +35,7 @@
     { "endpoint": "/ledgers/{sequence}", "request": "/ledgers/100", "outcome": "equivalent" },
     { "endpoint": "/", "request": "/", "outcome": "equivalent" },
     { "endpoint": "/trades", "request": "/trades?limit=1", "outcome": "unknown", "reason": "sample: endpoint outside the Port profile" },
-    { "endpoint": "/payments", "request": "/payments?cursor=1", "outcome": "unknown", "reason": "sample: cursor outside the RPC window" },
+    { "endpoint": "/payments", "request": "/payments?cursor=now#id=SAMPLE-1", "outcome": "unknown", "reason": "sample: stream event outside the capture window" },
     { "endpoint": "/accounts/{id}", "request": "/accounts/GSAMPLE", "outcome": "mismatched" },
     { "endpoint": "/accounts/{id}/payments", "request": "/accounts/GSAMPLE/payments?limit=2", "outcome": "mismatched" }
   ],

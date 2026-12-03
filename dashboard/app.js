@@ -3,7 +3,9 @@
 import {
   caseSummary,
   checkSummary,
+  filterCases,
   findingLocation,
+  isSseCase,
   isSample,
   parsePrometheus,
   scanSummary,
@@ -13,6 +15,7 @@ import {
   sortMismatches,
   sumBy,
   truncatedCount,
+  unknownByReason,
   validateReport,
 } from "./lib.js";
 
@@ -79,9 +82,7 @@ function renderParity(entry) {
   const sorted = sortMismatches(d.mismatches);
   const droppedMismatches = truncatedCount(d, "truncatedMismatches");
   section.append(el("h3", { text: `Mismatches (${sorted.length}${droppedMismatches > 0 ? ` listed, ${droppedMismatches} more not kept` : ""}), financial first` }));
-  if (droppedMismatches > 0) {
-    section.append(notes([`${droppedMismatches} mismatch records were dropped by the producer's cap. Totals above are exact; the table is not complete.`], "warnings"));
-  }
+  section.append(truncationNote(droppedMismatches, "mismatch"));
   if (sorted.length === 0) {
     section.append(el("p", { className: "muted", text: "No mismatch records in this report." }));
   } else {
@@ -108,33 +109,69 @@ function renderParity(entry) {
   return section;
 }
 
+/**
+ * Truncation of a report list: a warning when records were dropped, a muted
+ * note when the producer did not report it (absent is not 0).
+ */
+function truncationNote(count, what) {
+  if (count === null) return el("p", { className: "muted", text: `Truncation of ${what} records not reported by the producer.` });
+  if (count > 0) return notes([`${count} ${what} records were dropped by the producer's cap. Totals are exact; the list below is not complete.`], "warnings");
+  return document.createDocumentFragment();
+}
+
 /** Per-case outcomes (optional `cases`, added after parity@1 v1). */
 function renderCases(d) {
   const out = [];
   const cases = sortCases(d.cases);
   const s = caseSummary(cases);
   const dropped = truncatedCount(d, "truncatedCases");
-  out.push(el("h3", { text: `Cases (${cases.length}${dropped > 0 ? ` listed, ${dropped} more not kept` : ""}): ${s.mismatched} mismatched, ${s.unknown} unknown, ${s.equivalent} equivalent` }));
+  const sse = cases.filter(isSseCase).length;
+  out.push(el("h3", { text: `Cases (${cases.length}${dropped > 0 ? ` listed, ${dropped} more not kept` : ""}): ${s.mismatched} mismatched, ${s.unknown} unknown, ${s.equivalent} equivalent${sse > 0 ? `; ${sse} SSE event cases` : ""}` }));
+  out.push(truncationNote(dropped, "case"));
   if (cases.length === 0) {
     out.push(el("p", { className: "muted", text: "No case records in this report." }));
     return out;
   }
-  const tone = { mismatched: "bad", unknown: "unknown", equivalent: "good" };
-  out.push(
-    table(
-      ["Outcome", "Endpoint", "Request", "Reason"],
-      cases.map((c) =>
-        el(
-          "tr",
-          {},
-          el("td", {}, badge(c.outcome, tone[c.outcome] ?? "unknown")),
-          el("td", {}, el("code", { text: c.endpoint })),
-          el("td", {}, el("code", { text: c.request })),
-          el("td", {}, c.reason ? el("span", { text: c.reason }) : el("span", { className: "muted", text: "-" })),
-        ),
+
+  const groups = unknownByReason(cases);
+  if (groups.length > 0) {
+    out.push(el("h3", { text: "Unknown cases by reason (not success)" }));
+    out.push(
+      table(
+        ["Reason", "Cases", "SSE event cases"],
+        groups.map((g) => el("tr", {}, el("td", { text: g.reason }), el("td", { className: "num", text: g.count }), el("td", { className: "num", text: g.sse }))),
       ),
-    ),
-  );
+    );
+  }
+
+  const tone = { mismatched: "bad", unknown: "unknown", equivalent: "good" };
+  const rows = cases.map((c) => {
+    const row = el(
+      "tr",
+      { attrs: { "data-outcome": c.outcome } },
+      el("td", {}, badge(c.outcome, tone[c.outcome] ?? "unknown")),
+      el("td", {}, el("code", { text: c.endpoint })),
+      el("td", {}, el("code", { text: c.request }), isSseCase(c) ? el("span", {}, " ", badge("SSE event", "unknown")) : null),
+      el("td", {}, c.reason ? el("span", { text: c.reason }) : el("span", { className: "muted", text: "-" })),
+    );
+    return row;
+  });
+  const status = el("span", { className: "muted", attrs: { "aria-live": "polite" } });
+  const filters = el("div", { className: "filters", attrs: { role: "group", "aria-label": "Filter cases by outcome" } });
+  const apply = (outcome) => {
+    const shown = new Set(filterCases(cases, outcome));
+    rows.forEach((row, i) => (row.hidden = !shown.has(cases[i])));
+    for (const b of filters.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.outcome === outcome));
+    status.textContent = `${shown.size} of ${cases.length} shown`;
+  };
+  for (const [outcome, label] of [["all", `all (${cases.length})`], ["mismatched", `mismatched (${s.mismatched})`], ["unknown", `unknown (${s.unknown})`], ["equivalent", `equivalent (${s.equivalent})`]]) {
+    const button = el("button", { text: label, attrs: { type: "button", "data-outcome": outcome, "aria-pressed": "false" } });
+    button.addEventListener("click", () => apply(outcome));
+    filters.append(button, " ");
+  }
+  filters.append(status);
+  out.push(filters, table(["Outcome", "Endpoint", "Request", "Reason"], rows));
+  apply("all");
   return out;
 }
 
@@ -161,7 +198,7 @@ function renderScan(entry) {
   if (d.findings.length > 0) {
     section.append(
       table(
-        ["Support", "File", "Usage", "Endpoint", "RPC-native"],
+        ["Support", "File", "Usage", "Endpoint", "RPC-native", "Matrix row"],
         sortFindings(d.findings).map((f) =>
           el(
             "tr",
@@ -171,6 +208,7 @@ function renderScan(entry) {
             el("td", {}, el("code", { text: f.usage })),
             el("td", {}, f.endpoint ? el("code", { text: f.endpoint }) : el("span", { className: "muted", text: "unknown" })),
             el("td", {}, f.rpcNative ? el("code", { text: f.rpcNative }) : el("span", { className: "muted", text: "none" })),
+            el("td", {}, f.matrix ? el("code", { text: f.matrix }) : el("span", { className: "muted", text: f.matrix === null ? "none" : "not reported" })),
           ),
         ),
       ),

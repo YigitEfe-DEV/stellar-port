@@ -86,6 +86,8 @@ export function validateReport(doc) {
           if (c.reason !== undefined) need(isString(c.reason), `cases[${i}].reason must be a string when present`);
         });
         const t = doc.totals;
+        // truncatedCases absent (not reported): checked as if complete, so a
+        // silently capped list shows up as a warning.
         const dropped = isCount(doc.truncatedCases) ? doc.truncatedCases : 0;
         if (isObject(t) && dropped === 0 && doc.cases.every(isObject)) {
           const c = countBy(doc.cases, "outcome", CASE_ORDER);
@@ -108,6 +110,7 @@ export function validateReport(doc) {
         need(isString(f.usage), `findings[${i}].usage must be a string`);
         need(SUPPORT_ORDER.includes(f.support), `findings[${i}].support is not a known value`);
         if (f.column !== undefined) need(Number.isInteger(f.column) && f.column >= 1, `findings[${i}].column must be a positive integer when present`);
+        if (f.matrix !== undefined) need(f.matrix === null || isString(f.matrix), `findings[${i}].matrix must be a string or null when present`);
       });
     }
   } else if (kind === "readiness") {
@@ -180,9 +183,40 @@ export function findingLocation(f) {
   return Number.isInteger(f.column) && f.column >= 1 ? `${base}:${f.column}` : base;
 }
 
-/** Mismatch records a report did not keep (cap); 0 when absent. */
+/**
+ * Records a report did not keep because of the producer's cap. `null` when
+ * the field is absent: not reported, which is not the same as 0.
+ */
 export function truncatedCount(doc, field) {
-  return isObject(doc) && isCount(doc[field]) ? doc[field] : 0;
+  return isObject(doc) && isCount(doc[field]) ? doc[field] : null;
+}
+
+/** A parity case taken from an SSE event (its request carries `#id=`). */
+export function isSseCase(c) {
+  return isObject(c) && isString(c.request) && c.request.includes("#id=");
+}
+
+/**
+ * Unknown cases grouped by reason, largest group first. Cases without a
+ * reason are grouped under `(no reason given)`. `sse` counts the SSE event
+ * cases of each group.
+ */
+export function unknownByReason(cases) {
+  const groups = new Map();
+  for (const c of cases) {
+    if (!isObject(c) || c.outcome !== "unknown") continue;
+    const reason = isString(c.reason) && c.reason !== "" ? c.reason : "(no reason given)";
+    const g = groups.get(reason) ?? { reason, count: 0, sse: 0 };
+    g.count += 1;
+    if (isSseCase(c)) g.sse += 1;
+    groups.set(reason, g);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+}
+
+/** Cases with the given outcome, or all of them for `all`. */
+export function filterCases(cases, outcome) {
+  return outcome === "all" ? [...cases] : cases.filter((c) => isObject(c) && c.outcome === outcome);
 }
 
 export function countBy(list, key, values) {

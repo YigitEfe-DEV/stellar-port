@@ -6,7 +6,9 @@ import { createPrometheusMetrics } from "../src/observability/index.js";
 import {
   caseSummary,
   checkSummary,
+  filterCases,
   findingLocation,
+  isSseCase,
   isSample,
   parsePrometheus,
   scanSummary,
@@ -15,6 +17,7 @@ import {
   sortMismatches,
   sumBy,
   truncatedCount,
+  unknownByReason,
   validateReport,
 } from "../dashboard/lib.js";
 
@@ -150,7 +153,9 @@ describe("dashboard optional report fields", () => {
   it("accepts reports without the optional fields", () => {
     expect(validateReport(parity)).toEqual({ kind: "parity", errors: [], warnings: [] });
     expect(validateReport(scan)).toEqual({ kind: "scan", errors: [], warnings: [] });
-    expect(truncatedCount(parity, "truncatedMismatches")).toBe(0);
+    // Absent is "not reported", not 0.
+    expect(truncatedCount(parity, "truncatedMismatches")).toBeNull();
+    expect(truncatedCount({ ...parity, truncatedMismatches: 0 }, "truncatedMismatches")).toBe(0);
     expect(findingLocation({ file: "a.ts", line: 3 })).toBe("a.ts:3");
   });
 
@@ -191,5 +196,40 @@ describe("dashboard optional report fields", () => {
       { file: "a.ts", line: 1, support: "unknown" },
     ]);
     expect(sorted.map((f) => f.column)).toEqual([undefined, 2, 9]);
+  });
+});
+
+describe("dashboard parity cases (round 2)", () => {
+  const cases = [
+    { endpoint: "/payments", request: "/payments?cursor=now#id=1-2", outcome: "unknown", reason: "outside capture" },
+    { endpoint: "/payments", request: "/payments?cursor=now#id=1-3", outcome: "unknown", reason: "outside capture" },
+    { endpoint: "/trades", request: "/trades", outcome: "unknown", reason: "unsupported endpoint" },
+    { endpoint: "/x", request: "/x", outcome: "unknown" },
+    { endpoint: "/a", request: "/a", outcome: "equivalent" },
+    { endpoint: "/b", request: "/b", outcome: "mismatched" },
+  ];
+
+  it("marks requests with #id= as SSE event cases", () => {
+    expect(cases.map(isSseCase)).toEqual([true, true, false, false, false, false]);
+  });
+
+  it("groups unknown cases by reason, largest first, with SSE counts", () => {
+    expect(unknownByReason(cases)).toEqual([
+      { reason: "outside capture", count: 2, sse: 2 },
+      { reason: "(no reason given)", count: 1, sse: 0 },
+      { reason: "unsupported endpoint", count: 1, sse: 0 },
+    ]);
+  });
+
+  it("filters by outcome", () => {
+    expect(filterCases(cases, "all")).toHaveLength(6);
+    expect(filterCases(cases, "unknown")).toHaveLength(4);
+    expect(filterCases(cases, "mismatched").map((c) => c.endpoint)).toEqual(["/b"]);
+    expect(filterCases(cases, "equivalent").map((c) => c.endpoint)).toEqual(["/a"]);
+  });
+
+  it("validates ScanFinding.matrix as string or null when present", () => {
+    expect(validateReport({ ...scan, findings: [{ ...scan.findings[0], matrix: "P0 GET /payments" }, { ...scan.findings[1], matrix: null }] }).errors).toEqual([]);
+    expect(validateReport({ ...scan, findings: [{ ...scan.findings[0], matrix: 3 }] }).errors).toEqual(["findings[0].matrix must be a string or null when present"]);
   });
 });
