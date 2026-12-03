@@ -40,6 +40,7 @@ async function port(path: string): Promise<HttpExchange> {
 const FIXTURE_GAPS = {
   account_from_payments: "RPC fixture covers only ledger 6028204; the page spans older ledgers",
   payments_recent_desc: "RPC fixture covers only ledger 6028204; the page spans 200 payments of other ledgers",
+  ledgers_page_asc: "RPC fixture covers only ledger 6028204; the page needs three consecutive ledgers",
 };
 
 /**
@@ -64,19 +65,19 @@ describe("golden corpus: Port vs captured Horizon (testnet 2026-12-01)", () => {
       error_bad_order: "equivalent",
       error_limit_too_large: "equivalent",
       error_tx_not_found: "equivalent",
-      ledger_anchor: "mismatched", // /ledgers/{sequence} not implemented (404)
-      ledgers_page_asc: "mismatched", // /ledgers not implemented (404)
+      ledger_anchor: "equivalent",
+      ledgers_page_asc: "unknown", // fixture gap, see FIXTURE_GAPS
       payment_anchor_page: "equivalent",
-      payment_invoke_host_function: "mismatched", // /operations out of profile, 404 instead of unsupported_endpoint
-      payments_in_ledger: "mismatched", // /ledgers/{sequence}/payments not implemented (404)
+      payment_invoke_host_function: "unknown", // /operations out of profile: 501 unsupported_endpoint
+      payments_in_ledger: "unknown", // /ledgers/{sequence}/payments not routed: 501
       payments_recent_desc: "unknown",
-      root: "mismatched", // D12: root fields and _links incomplete
-      transaction_anchor: "mismatched", // D15: raw RPC transaction, not a Horizon record
-      transactions_in_ledger: "mismatched", // not implemented (404)
+      root: "mismatched", // root _links not produced yet; fields match
+      transaction_anchor: "mismatched", // fee_meta_xdr not served by RPC getTransaction
+      transactions_in_ledger: "unknown", // /ledgers/{sequence}/transactions not routed: 501
     });
     const report = buildParityReport(results, meta);
-    // 10 financial: 2 from account snapshot skew, 8 from the raw RPC transaction (D15).
-    expect(report.totals).toEqual({ compared: 17, equivalent: 7, unknown: 2, mismatched: 8, financialMismatches: 10 });
+    // 3 financial: 2 from account snapshot skew, 1 from fee_meta_xdr (unavailable from RPC).
+    expect(report.totals).toEqual({ compared: 17, equivalent: 8, unknown: 6, mismatched: 3, financialMismatches: 3 });
     const byName = Object.fromEntries(results.map((r) => [r.name, r]));
     expect(byName.account_from!.mismatches.map((m) => [m.category, m.pointer, m.financial])).toEqual([
       ["incorrect_amount", "/balances/0/balance", true],
@@ -89,9 +90,23 @@ describe("golden corpus: Port vs captured Horizon (testnet 2026-12-01)", () => {
     // The balance moved by exactly the anchor payment (1 XLM) plus its fee (100 stroops).
     const balance = byName.account_from!.mismatches[0]!;
     expect(BigInt((balance.expected as { stroops: string }).stroops) - BigInt((balance.actual as { stroops: string }).stroops)).toBe(10_000_100n);
-    for (const name of ["ledger_anchor", "ledgers_page_asc", "payment_invoke_host_function", "payments_in_ledger", "transactions_in_ledger"]) {
-      expect(byName[name]!.mismatches.map((m) => m.category)).toEqual(["status_mismatch"]);
+    for (const name of ["payment_invoke_host_function", "payments_in_ledger", "transactions_in_ledger"]) {
+      expect(byName[name]!.reason).toBe("candidate declared 501");
     }
+    expect(byName.transaction_anchor!.mismatches.map((m) => [m.category, m.pointer, m.financial])).toEqual([
+      ["field_mismatch", "/fee_meta_xdr", true],
+    ]);
+    const root = byName.root!.mismatches;
+    expect(root.length).toBeGreaterThan(0);
+    expect(root.every((m) => !m.financial)).toBe(true);
+    // Outside _links (which Port does not produce yet), every difference is explained:
+    expect(root.filter((m) => !m.pointer.startsWith("/_links/")).map((m) => m.pointer)).toEqual([
+      "/core_latest_ledger", // captures one ledger apart (Horizon 6028208, RPC 6028207)
+      "/core_supported_protocol_version", // not exposed by RPC; listed as unavailable
+      "/history_elder_ledger", // by design: RPC retention window, not full history
+      "/history_latest_ledger_closed_at", // not produced yet
+      "/horizon_version", // Port reports its own version
+    ]);
   });
 
   it("payments and account record are equivalent once capture skew is excluded", async () => {

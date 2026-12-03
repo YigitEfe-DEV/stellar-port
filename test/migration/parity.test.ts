@@ -134,6 +134,19 @@ describe("parity engine", () => {
     });
   });
 
+  it("never flags a HAL link as financial, even with a fee_ or account name", () => {
+    const r = compareCase({
+      request: "/",
+      expected: { status: 200, body: { _links: { fee_stats: { href: H + "/fee_stats" }, account: { href: H + "/accounts/" + G1 } }, fee_charged: "100" } },
+      actual: { status: 200, body: { _links: {}, fee_charged: "200" } },
+    });
+    expect(Object.fromEntries(r.mismatches.map((m) => [m.pointer, m.financial]))).toEqual({
+      "/_links/account": false,
+      "/_links/fee_stats": false,
+      "/fee_charged": true,
+    });
+  });
+
   it("compares error type, title, status and invalid_field but not free text", () => {
     const horizon = { type: "https://stellar.org/horizon-errors/bad_request", title: "Bad Request", status: 400, detail: "a", extras: { invalid_field: "cursor", reason: "x" } };
     const same = compareCase({

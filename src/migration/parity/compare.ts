@@ -152,6 +152,8 @@ class Walk {
   }
 
   add(category: MismatchCategory, pointer: string, expected: unknown, actual: unknown, financial: boolean): void {
+    // HAL links are navigation, never money: `_links/fee_stats` is not a fee.
+    if (isLinkPointer(pointer)) financial = false;
     this.out.push({ category, endpoint: this.endpoint, request: this.request, pointer, expected, actual, financial });
   }
 
@@ -352,4 +354,9 @@ function toPointer(path: readonly string[]): string {
 
 function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** True for a JSON pointer inside a HAL `_links` object, at any depth. */
+function isLinkPointer(pointer: string): boolean {
+  return pointer.split("/").includes("_links");
 }

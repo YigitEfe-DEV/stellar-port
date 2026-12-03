@@ -52,6 +52,22 @@ export class FixtureRpc implements RpcBackend {
     return { ...this.health };
   }
 
+  /** Answered from the captured getNetwork / getVersionInfo / getLatestLedger responses. */
+  async getNetwork() {
+    this.calls.push("getNetwork");
+    return this.load("getNetwork").result;
+  }
+
+  async getVersionInfo() {
+    this.calls.push("getVersionInfo");
+    return this.load("getVersionInfo").result;
+  }
+
+  async getLatestLedger() {
+    this.calls.push("getLatestLedger");
+    return this.load("getLatestLedger").result;
+  }
+
   async getEvents(request: Parameters<RpcBackend["getEvents"]>[0]) {
     this.calls.push("getEvents");
     let afterToid = -1n;
