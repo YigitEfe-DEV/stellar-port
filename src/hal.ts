@@ -1,4 +1,3 @@
-import type { HorizonPayment } from "./horizon.js";
 import type { PageQuery } from "./query.js";
 
 /**
@@ -64,7 +63,10 @@ export function page<T extends { paging_token: string }>(
 }
 
 /** A payment record with its Horizon `_links`, links first as Horizon orders them. */
-export function withPaymentLinks(base: string, payment: HorizonPayment): HorizonPayment & { _links: Record<string, Link> } {
+export function withPaymentLinks<T extends { readonly id: string; readonly transaction_hash: string }>(
+  base: string,
+  payment: T,
+): T & { _links: Record<string, Link> } {
   const op = `${base}/operations/${payment.id}`;
   return {
     _links: {

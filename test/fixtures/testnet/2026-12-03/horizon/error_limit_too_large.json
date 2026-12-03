@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/payments?limit=201"
+  },
+  "status": 400,
+  "body": {
+    "type": "https://stellar.org/horizon-errors/bad_request",
+    "title": "Bad Request",
+    "status": 400,
+    "detail": "The request you sent was invalid in some way.",
+    "extras": {
+      "invalid_field": "limit",
+      "reason": "invalid limit: value provided that is over limit max of 200"
+    }
+  }
+}

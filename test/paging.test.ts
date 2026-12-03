@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Networks, StrKey } from "@stellar/stellar-sdk";
-import type { HorizonPayment } from "../src/horizon.js";
 import { fetchPaymentPage, rpcCursorAfter } from "../src/paging.js";
+import { createPortServer, PortClient } from "../src/server.js";
 import type { PageQuery } from "../src/query.js";
 import { FakeRpc, keypair } from "./support/fake-rpc.js";
 
@@ -15,7 +15,8 @@ const q = (over: Partial<PageQuery> = {}): PageQuery => ({ cursor: "", limit: 10
 
 /**
  * 12 payments spread over 150 000 ledgers, with one multi-operation
- * transaction and one contract transfer that must never appear.
+ * transaction and one custom-token (SEP-41, non-SAC) contract transfer that
+ * must never appear.
  */
 function seeded(): { rpc: FakeRpc; ids: string[] } {
   const rpc = new FakeRpc(1_000, 151_000);
@@ -130,7 +131,7 @@ describe("fetchPaymentPage", () => {
     for (let i = 0; i < 100; i++) {
       const page = await fetchPaymentPage(rpc, q({ cursor, limit: 5 }), undefined, { ...opts, maxCalls: 7 });
       truncatedPages += page.truncated ? 1 : 0;
-      seen.push(...page.records.map((r: HorizonPayment) => r.id));
+      seen.push(...page.records.map((r) => r.id));
       if (!page.truncated && page.records.length === 0) break;
       cursor = page.cursors.next;
     }
@@ -165,6 +166,92 @@ describe("fetchPaymentPage", () => {
     for (const call of rpc.calls.filter((c) => c.method === "getEvents")) {
       const p = call.params as { cursor?: string; startLedger?: number; endLedger?: number };
       expect(p.cursor !== undefined && (p.startLedger !== undefined || p.endLedger !== undefined)).toBe(false);
+    }
+  });
+});
+
+/**
+ * Live 2026-12-03 (Person 2 shadow run, reproduced): /accounts/{id}/payments
+ * of a sparse account answered 503 after 54-56 s: account getEvents over
+ * 8192-10 000 empty ledgers took 5-31 s, then the 10 s per-call timeout fired
+ * three times. Pages now cap account windows, stop growing them after a slow
+ * call, and end on a wall-clock budget with a resumable `next`.
+ */
+describe("bounded account scans", () => {
+  /** FakeRpc whose getEvents takes `ms` per call, or never answers for old ranges. */
+  function slow(rpc: FakeRpc, ms: number, hangBelow?: number): FakeRpc {
+    const inner = rpc.getEvents.bind(rpc);
+    rpc.getEvents = async (request) => {
+      if (hangBelow !== undefined && request.startLedger !== undefined && request.startLedger < hangBelow) {
+        return new Promise(() => undefined);
+      }
+      await new Promise((r) => setTimeout(r, ms));
+      return inner(request);
+    };
+    return rpc;
+  }
+
+  it("caps account windows at 4096 ledgers", async () => {
+    const { rpc } = seeded();
+    await walk(rpc, q({ limit: 3, order: "desc" }), A);
+    const spans = rpc.calls
+      .filter((c) => c.method === "getEvents")
+      .map((c) => c.params as { startLedger?: number; endLedger?: number })
+      .filter((p) => p.endLedger !== undefined)
+      .map((p) => p.endLedger! - p.startLedger!);
+    expect(Math.max(...spans)).toBe(4096);
+  });
+
+  it("ends a page on its time budget with time_budget and resumes without loss", async () => {
+    const { rpc, ids } = seeded();
+    slow(rpc, 20);
+    const seen: string[] = [];
+    let cursor = "";
+    let cut = 0;
+    for (let i = 0; i < 200; i++) {
+      const started = performance.now();
+      const page = await fetchPaymentPage(rpc, q({ cursor, limit: 3, order: "desc" }), A, { ...opts, deadlineMs: 50, maxCalls: 1000 });
+      expect(performance.now() - started).toBeLessThan(1_000);
+      if (page.truncated) {
+        cut++;
+        expect(page.truncatedBy).toBe("time_budget");
+      }
+      seen.push(...page.records.map((r) => r.id));
+      if (!page.truncated && page.records.length === 0) break;
+      cursor = page.cursors.next;
+    }
+    expect(cut).toBeGreaterThan(0);
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it("answers within the budget when a getEvents call never returns", async () => {
+    const { rpc } = seeded();
+    slow(rpc, 0, 100_000);
+    const started = performance.now();
+    const page = await fetchPaymentPage(rpc, q({ limit: 50, order: "desc" }), A, { ...opts, deadlineMs: 200 });
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(page.truncated).toBe(true);
+    expect(page.truncatedBy).toBe("time_budget");
+    // Records above the hanging range, then next at the oldest of them.
+    expect(page.records.map((r) => BigInt(r.id) >> 32n >= 100_000n)).not.toContain(false);
+    expect(page.records.length).toBeGreaterThan(0);
+    expect(page.cursors.next).toBe(page.records.at(-1)!.paging_token);
+  });
+
+  it("marks a budget-cut page in the HTTP body; a complete page has no marker", async () => {
+    const { rpc } = seeded();
+    rpc.window = 1_000;
+    const client = new PortClient(rpc, { networkPassphrase: Networks.TESTNET });
+    const server = createPortServer(client, { publicBaseUrl: "https://port.example.com" });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = server.address() as { port: number };
+      const cut = (await (await fetch(`http://127.0.0.1:${port}/payments?limit=200`)).json()) as Record<string, unknown>;
+      expect(cut.port_paging).toEqual({ truncated: true, reason: "call_budget" });
+      const whole = (await (await fetch(`http://127.0.0.1:${port}/payments?limit=1&order=desc`)).json()) as Record<string, unknown>;
+      expect(whole).not.toHaveProperty("port_paging");
+    } finally {
+      server.close();
     }
   });
 });

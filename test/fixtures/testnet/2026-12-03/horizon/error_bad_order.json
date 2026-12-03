@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/payments?order=sideways"
+  },
+  "status": 400,
+  "body": {
+    "type": "https://stellar.org/horizon-errors/bad_request",
+    "title": "Bad Request",
+    "status": 400,
+    "detail": "The request you sent was invalid in some way.",
+    "extras": {
+      "invalid_field": "order",
+      "reason": "order: invalid value"
+    }
+  }
+}

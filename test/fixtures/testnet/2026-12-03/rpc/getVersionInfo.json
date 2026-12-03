@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "getVersionInfo",
+    "params": null
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+      "version": "30.0.1-6b6ec60c8bde5a93984b6290065d3882d384b25d",
+      "commitHash": "6b6ec60c8bde5a93984b6290065d3882d384b25d",
+      "buildTimestamp": "2026-11-11T20:15:56",
+      "captiveCoreVersion": "stellar-core 30.0.0 (0e49751aa9ddf892302cca02cea7f3f5d97df9f1)",
+      "protocolVersion": 30
+    }
+  }
+}

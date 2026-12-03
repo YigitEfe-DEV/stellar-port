@@ -1,0 +1,569 @@
+{
+  "request": {
+    "method": "getEvents",
+    "params": {
+      "startLedger": 6052983,
+      "endLedger": 6052984,
+      "filters": [],
+      "pagination": {
+        "limit": 10000
+      }
+    }
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 24,
+    "result": {
+      "events": [
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "70aea2ab702bcac6c3a92922e4a0e8c4a1d62e7875b582d14a7dfb3674a5ebcc",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAnriIzP5AmuNWc042kBOza2foQ8z4jOrGJ4IstFtRRSE="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAAGQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000001",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "8e0bff2dce8b3c1cb25f291e414c30a6214deb1d5c7f3017cb3ebd33b57e17fb",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAcg6wnTTQL7c0VPV0UfVuO/lnsN64EHfHv/1t8FhkOeg="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAAGQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000002",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "c5363f06c346efd5af4f768cb94586163301f9f46b01d4677aa0b61c4198a03d",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAx+kTs4FgYRJB2hZEY4SdmHyod5yjmabaJ5vUb4Xgtfk="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAAGQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000003",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "90be9908030493e580ec69521a16ddb0fb0c8421f409f118fbefa95c091c6034",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAIU32tH0iTlor4LE3zfvNiNvHXfkJaYiLSYJJ49iB1s8="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAAGQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000004",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "17afd4aa6f32171f79a6bd883d29e267cbaf30bdeb97a888afa3e3402493b44b",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAmw5laudU7DUQWjCPmn6eLGVp2SVyTHwbt1f4SeFog2k="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAQ10="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000005",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAFXOtfkm3Y814Xuh/6fhoXjuBTgz+gGHq6lkvr68xjIg="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAABCxo="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000006",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAA12sUM9UcL407yNBn9NQ9+aUMcCgntYXwlTRutcHQESE="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAlPQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000007",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "547a9ab6536cd4881dfa345780eb6d99e118cac5c3aac828bd7297f99b7057dc",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAqN0EK4RCBhZpeVuCeO+ul2uAsTSZ8l0t9fcZN7TvaAk="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAKJQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000008",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "4d0133c33299339b1f5778a0369d382615f00e0f54e64af03b1ad52054006b02",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAARz1yuqV1ZMvFUYPLZHpBxBBPJi/uUS+gMUB+8SeanDo="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAa4I="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000009",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "742c60460e48d09378b97f5608ac0bf5acdd6440aa3a740f597975ede27d49dc",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAPSmawg/Ysv/ncKZWlauGYYGL8WIHpdvesHevztLv1CI="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAeYM="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028243968-0000000010",
+          "operationIndex": 0,
+          "transactionIndex": 0,
+          "txHash": "404fe37d73637ab50363b16ebdef55c5d2cdfdcd02bfa2a48b7946584dea0bf7",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAADVyxw34LOi0VljcTFANAurLxa5N39vGFsZue/ngN16U="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAA11Y="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997364028260352-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 4,
+          "txHash": "90be9908030493e580ec69521a16ddb0fb0c8421f409f118fbefa95c091c6034",
+          "topic": [
+            "AAAADwAAAAh0cmFuc2Zlcg==",
+            "AAAAEgAAAAAAAAAAIU32tH0iTlor4LE3zfvNiNvHXfkJaYiLSYJJ49iB1s8=",
+            "AAAAEgAAAAAAAAAAoCH2uPcngUkmHVgNLQu3XAFfP/6SKVuSvgGd19k99jM=",
+            "AAAADgAAAAZuYXRpdmUAAA=="
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAzQpbQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDZIWBTV3S4R6534NJESRCQAXKYWJSCXDHVN6LIHSBCAFOOHTRKE6JEE",
+          "id": "0025997364028264448-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 5,
+          "txHash": "17afd4aa6f32171f79a6bd883d29e267cbaf30bdeb97a888afa3e3402493b44b",
+          "topic": [
+            "AAAADwAAAA9yZWZyZXNoX3N1Y2Nlc3MA",
+            "AAAAEAAAAAEAAAACAAAADwAAAAdTdGVsbGFyAAAAABIAAAABLUEvaeSiUm2NocZepPyXmUrRmLXAJ+BBoGML8UhaqZA="
+          ],
+          "value": "AAAAEQAAAAEAAAADAAAADwAAAARleHBvAAAABP////kAAAAPAAAACG1hbnRpc3NhAAAABgAAAAAAD0JAAAAADwAAAAl0aW1lc3RhbXAAAAAAAAAFAAAAAGsRL9g="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAEd8Y0tMx2IPjgeOprnuCK5SAZMMsBLRFR04sHILDWkAA==",
+            "AAAAEgAAAAGt785ZruUpaPdgYdSUwlJbdWWfpClqZfSZ7ynlZHfklg=="
+          ],
+          "value": "AAAAAwAAAD4="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000001",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAEBXYCbqoen8nj67TgxiToTyzhZ6BokJeLbYyJFVbtOGg==",
+            "AAAAEgAAAAEltPzYWa7C+mNIQ4xImzw8EMmLbSG+T9PLMMtolT75dw=="
+          ],
+          "value": "AAAAAwAAAGA="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000002",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAHmp9nrdSMAakaap0g60RByR0Q8DYLmJ2PeZwhIxOl8kA==",
+            "AAAAEgAAAAEltPzYWa7C+mNIQ4xImzw8EMmLbSG+T9PLMMtolT75dw=="
+          ],
+          "value": "AAAAAwAAAFU="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000003",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAEBXYCbqoen8nj67TgxiToTyzhZ6BokJeLbYyJFVbtOGg==",
+            "AAAAEgAAAAGt785ZruUpaPdgYdSUwlJbdWWfpClqZfSZ7ynlZHfklg=="
+          ],
+          "value": "AAAAAwAAAF4="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000004",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAHmp9nrdSMAakaap0g60RByR0Q8DYLmJ2PeZwhIxOl8kA==",
+            "AAAAEgAAAAGt785ZruUpaPdgYdSUwlJbdWWfpClqZfSZ7ynlZHfklg=="
+          ],
+          "value": "AAAAAwAAAFI="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000005",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAEltPzYWa7C+mNIQ4xImzw8EMmLbSG+T9PLMMtolT75dw==",
+            "AAAAEgAAAAGt785ZruUpaPdgYdSUwlJbdWWfpClqZfSZ7ynlZHfklg=="
+          ],
+          "value": "AAAAAwAAAGA="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000006",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAGUJQnnxW8B8aQQSpmWQqaAySTCabjvK4msSaCt8f2aMA==",
+            "AAAAEgAAAAEltPzYWa7C+mNIQ4xImzw8EMmLbSG+T9PLMMtolT75dw=="
+          ],
+          "value": "AAAAAwAAADw="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CA43HQ2QAJOAUL7YS27LZMXGROKNXWEJP4QEOB4VXCNAPOMVDPOWGIFH",
+          "id": "0025997364028268544-0000000007",
+          "operationIndex": 0,
+          "transactionIndex": 6,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAAxzY29yZV9jaGFuZ2U=",
+            "AAAAEgAAAAGFGx/Q2Vr9o0jvwjWzoCgn93nF8ZUHC9KSWjBWOe/k8w==",
+            "AAAAEgAAAAEltPzYWa7C+mNIQ4xImzw8EMmLbSG+T9PLMMtolT75dw=="
+          ],
+          "value": "AAAAAwAAABI="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CAZJ4XTJATLN2VTTSJ7WRNPEZ4QSWF5DCU3Y5M5FSH5VPOSSJHEOHKBF",
+          "id": "0025997364028272640-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 7,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAAh2ZXJpZmllZA=="
+          ],
+          "value": "AAAAEAAAAAEAAAACAAAADQAAACAAA1jLErH1u+yotbRmYCWkCxVSCvH4JRbuL7mjNQVemgAAABIAAAABWWO76JyMmk+xGuEAdxBrMwInMt/Z5muy/tffWVBXq/I="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDNT4MLYK7FDJJIPMAWZQZ2IM2OOTSP7UVCO6WFLX6MMSXC3MGEWT5F4",
+          "id": "0025997364028272640-0000000001",
+          "operationIndex": 0,
+          "transactionIndex": 7,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAA1pbmNyZWFzZV9maWxsAAAA",
+            "AAAAEgAAAAHJ9CMuHujKjnzpSFeJgXLgTYqgkP9nUFvhDjX6PImEkg==",
+            "AAAAAwAAADU=",
+            "AAAAAAAAAAE="
+          ],
+          "value": "AAAAEQAAAAEAAAAJAAAADwAAAAhiYXNlX2ZlZQAAAAoAAAAAAAAAAAAAAAAAAZ3oAAAADwAAAAlib3Jyb3dpbmcAAAAAAAAKAAAAAAAAAAAAAAAAAACqBwAAAA8AAAAHZnVuZGluZwAAAAAKAAAAAAAAAAAAAAAAAAB/1gAAAA8AAAAKaW1wYWN0X2ZlZQAAAAAACgAAAAAAAAAAAAAAAAAAATgAAAAPAAAABmtlZXBlcgAAAAAAEgAAAAAAAAAAxnekSk49HFGlvfvdA7zUv9SX3Mc8wYk5JOrsSLnQ884AAAAPAAAABm1hcmdpbgAAAAAACgAAAAAAAAAAAAAAAAVDWeAAAAAPAAAACG5vdGlvbmFsAAAACgAAAAAAAAAAAAAAAAqGs8AAAAAPAAAABXByaWNlAAAAAAAACgAAAAAAAAAAAZrVoMLZbwoAAAAPAAAABnRva2VucwAAAAAACgAAAAAAAAAAAAAAAFsGlZE="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CD4MP2QV4LABFU5OL6Y5RICCLQIX7TWT6T6J546EDYVUXHH6RS2V5S2O",
+          "id": "0025997364028272640-0000000002",
+          "operationIndex": 0,
+          "transactionIndex": 7,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAAh0cmFuc2Zlcg==",
+            "AAAAEgAAAAHbPjF4V8o0pQ9gLZhnSGac6cn/pUTvWKu/mMlcW2GJaQ==",
+            "AAAAEgAAAAFVQCjYm1k8izhisjieUiKTZRYgXF4ajeRwED5d5Ius+g==",
+            "AAAADgAAAD1VU0RDOkdDTFNRVTU1VUdCWlFJVE9ENEpGR0VNSUZBQVVaU0haNlYyQks3QlFOWjJGNzZWNUtOWExPVUdDAAAA"
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAABcBk="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CD4MP2QV4LABFU5OL6Y5RICCLQIX7TWT6T6J546EDYVUXHH6RS2V5S2O",
+          "id": "0025997364028272640-0000000003",
+          "operationIndex": 0,
+          "transactionIndex": 7,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAAh0cmFuc2Zlcg==",
+            "AAAAEgAAAAHbPjF4V8o0pQ9gLZhnSGac6cn/pUTvWKu/mMlcW2GJaQ==",
+            "AAAAEgAAAAAAAAAAxnekSk49HFGlvfvdA7zUv9SX3Mc8wYk5JOrsSLnQ884=",
+            "AAAADgAAAD1VU0RDOkdDTFNRVTU1VUdCWlFJVE9ENEpGR0VNSUZBQVVaU0haNlYyQks3QlFOWjJGNzZWNUtOWExPVUdDAAAA"
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAABsCM="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CD4MP2QV4LABFU5OL6Y5RICCLQIX7TWT6T6J546EDYVUXHH6RS2V5S2O",
+          "id": "0025997364028272640-0000000004",
+          "operationIndex": 0,
+          "transactionIndex": 7,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAAh0cmFuc2Zlcg==",
+            "AAAAEgAAAAHbPjF4V8o0pQ9gLZhnSGac6cn/pUTvWKu/mMlcW2GJaQ==",
+            "AAAAEgAAAAFHEE2IqwkRTdDjDFfkfed0kCwAaoFM1JcDzazdX50b2g==",
+            "AAAADgAAAD1VU0RDOkdDTFNRVTU1VUdCWlFJVE9ENEpGR0VNSUZBQVVaU0haNlYyQks3QlFOWjJGNzZWNUtOWExPVUdDAAAA"
+          ],
+          "value": "AAAACgAAAAAAAAAAAAAAAAAAr4s="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CBT2SWXLJNRARBB4WMFZTEY44REKGJMDMTVXLF2TYFGDHLCQMPAWOPLC",
+          "id": "0025997364028280832-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 9,
+          "txHash": "4d0133c33299339b1f5778a0369d382615f00e0f54e64af03b1ad52054006b02",
+          "topic": [
+            "AAAADwAAAA9yZWZyZXNoX3N1Y2Nlc3MA",
+            "AAAAEAAAAAEAAAACAAAADwAAAAdTdGVsbGFyAAAAABIAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwE="
+          ],
+          "value": "AAAAEQAAAAEAAAADAAAADwAAAARleHBvAAAABP////kAAAAPAAAACG1hbnRpc3NhAAAABgAAAAAAmIh+AAAADwAAAAl0aW1lc3RhbXAAAAAAAAAFAAAAAGsRMBo="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CBT2SWXLJNRARBB4WMFZTEY44REKGJMDMTVXLF2TYFGDHLCQMPAWOPLC",
+          "id": "0025997364028280832-0000000001",
+          "operationIndex": 0,
+          "transactionIndex": 9,
+          "txHash": "4d0133c33299339b1f5778a0369d382615f00e0f54e64af03b1ad52054006b02",
+          "topic": [
+            "AAAADwAAAA9yZWZyZXNoX3N1Y2Nlc3MA",
+            "AAAAEAAAAAEAAAACAAAADwAAAAdTdGVsbGFyAAAAABIAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmE="
+          ],
+          "value": "AAAAEQAAAAEAAAADAAAADwAAAARleHBvAAAABP////kAAAAPAAAACG1hbnRpc3NhAAAABgAAAAAAEaqiAAAADwAAAAl0aW1lc3RhbXAAAAAAAAAFAAAAAGsRMBo="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000000",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "17afd4aa6f32171f79a6bd883d29e267cbaf30bdeb97a888afa3e3402493b44b",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAmw5laudU7DUQWjCPmn6eLGVp2SVyTHwbt1f4SeFog2k="
+          ],
+          "value": "AAAACv//////////////////7Jc="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000001",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "612f1089885454886e52304a06bb88da55cca9d5f98029d3608c3bc34ad78635",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAFXOtfkm3Y814Xuh/6fhoXjuBTgz+gGHq6lkvr68xjIg="
+          ],
+          "value": "AAAACv//////////////////4WU="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000002",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "4206746243108de3fb6d134d0ae0da7bc73deca4beef4c0844e655aff3fb05f6",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAA12sUM9UcL407yNBn9NQ9+aUMcCgntYXwlTRutcHQESE="
+          ],
+          "value": "AAAACv//////////////////6lQ="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000003",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "547a9ab6536cd4881dfa345780eb6d99e118cac5c3aac828bd7297f99b7057dc",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAqN0EK4RCBhZpeVuCeO+ul2uAsTSZ8l0t9fcZN7TvaAk="
+          ],
+          "value": "AAAACv//////////////////7Q4="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000004",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "4d0133c33299339b1f5778a0369d382615f00e0f54e64af03b1ad52054006b02",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAARz1yuqV1ZMvFUYPLZHpBxBBPJi/uUS+gMUB+8SeanDo="
+          ],
+          "value": "AAAACv//////////////////7F8="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000005",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "742c60460e48d09378b97f5608ac0bf5acdd6440aa3a740f597975ede27d49dc",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAAPSmawg/Ysv/ncKZWlauGYYGL8WIHpdvesHevztLv1CI="
+          ],
+          "value": "AAAACv//////////////////7Cg="
+        },
+        {
+          "type": "contract",
+          "ledger": 6052983,
+          "ledgerClosedAt": "2026-12-03T09:02:42Z",
+          "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "id": "0025997368323207168-0000000006",
+          "operationIndex": 0,
+          "transactionIndex": 1048575,
+          "txHash": "404fe37d73637ab50363b16ebdef55c5d2cdfdcd02bfa2a48b7946584dea0bf7",
+          "topic": [
+            "AAAADwAAAANmZWUA",
+            "AAAAEgAAAAAAAAAADVyxw34LOi0VljcTFANAurLxa5N39vGFsZue/ngN16U="
+          ],
+          "value": "AAAACv//////////////////4tc="
+        }
+      ],
+      "cursor": "0025997368323211263-4294967295",
+      "latestLedger": 6053022,
+      "oldestLedger": 5932063,
+      "latestLedgerCloseTime": "1796288757",
+      "oldestLedgerCloseTime": "1795683958"
+    }
+  }
+}

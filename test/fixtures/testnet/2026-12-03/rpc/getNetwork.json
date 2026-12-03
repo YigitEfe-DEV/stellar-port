@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "getNetwork",
+    "params": null
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "friendbotUrl": "https://friendbot.stellar.org/",
+      "passphrase": "Test SDF Network ; September 2015",
+      "protocolVersion": 30
+    }
+  }
+}

@@ -98,6 +98,19 @@ export function unsupportedEndpoint(endpoint: string, reason = "outside the Port
 }
 
 /**
+ * Port extension, not a Horizon type: a page would hold a payment-like
+ * operation whose Horizon record Port cannot build (no fixture-backed
+ * mapping). 501 with the operation id; the page is never returned short.
+ */
+export function unsupportedRecord(operationId: string, reason: string): PortError {
+  return new PortError(501, "Not Implemented", {
+    type: "unsupported_record",
+    detail: "The page holds an operation whose Horizon record Port cannot build yet.",
+    extras: { operation_id: operationId, reason },
+  });
+}
+
+/**
  * Port extension, not a Horizon type: the upstream Stellar RPC node could not
  * answer (timeout, unreachable, malformed answer, missing method). 503 with
  * the RPC method and the failure kind; the RPC error message is not echoed.

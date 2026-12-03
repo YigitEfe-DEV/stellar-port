@@ -289,7 +289,9 @@ async function handle(
     }
     const result = await client.payments().page(query, account);
     const records = result.records.map((payment) => withPaymentLinks(base, payment));
-    writeJson(response, 200, page(base, path, query, records, result.cursors));
+    // A page cut by a budget is not the end of the list: say so (ADR-002).
+    const truncated = result.truncated ? { port_paging: { truncated: true, reason: result.truncatedBy ?? "call_budget" } } : {};
+    writeJson(response, 200, { ...page(base, path, query, records, result.cursors), ...truncated });
     return;
   }
 

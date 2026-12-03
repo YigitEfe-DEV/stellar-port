@@ -1,4 +1,4 @@
-import { Account, Address, Asset, Keypair, nativeToScVal, Networks, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, Contract, Keypair, nativeToScVal, Networks, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { EventFilter, RpcBackend, RpcEvent, RpcTransaction } from "../../src/rpc.js";
 import { encodeToid } from "../../src/toid.js";
 
@@ -13,6 +13,9 @@ import { encodeToid } from "../../src/toid.js";
  *   zero events (a sparse page, not the end);
  * - `order` is ignored, events are always ascending.
  */
+
+/** The native asset's Stellar Asset Contract on testnet. */
+const NATIVE_SAC = Asset.native().contractId(Networks.TESTNET);
 
 export const keypair = (n: number) => Keypair.fromRawEd25519Seed(Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + n) % 256));
 
@@ -76,12 +79,24 @@ export class FakeRpc implements RpcBackend {
     }
   }
 
-  /** Add a SAC transfer emitted by a contract call (contract on one side). */
+  /**
+   * Add a SEP-41 `transfer` of a custom token contract (not a Stellar Asset
+   * Contract: no SEP-11 asset topic). Horizon never lists it as a payment.
+   */
   addContractTransfer(ledger: number, tx: number, from: string, to: string, stroops: bigint): void {
-    this.addEvent(ledger, tx, 0, "cd".repeat(32), from, to, stroops);
+    this.addEvent(ledger, tx, 0, "cd".repeat(32), from, to, stroops, { contractId: from, sep41: true });
   }
 
-  private addEvent(ledger: number, tx: number, op: number, hash: string, from: string, to: string, stroops: bigint) {
+  private addEvent(
+    ledger: number,
+    tx: number,
+    op: number,
+    hash: string,
+    from: string,
+    to: string,
+    stroops: bigint,
+    token: { contractId: string; sep41: boolean } = { contractId: NATIVE_SAC, sep41: false },
+  ) {
     const toid = encodeToid({ ledger, transactionOrder: tx, operationOrder: op });
     const index = this.events.filter((e) => e.toid === toid).length;
     this.events.push({
@@ -92,11 +107,13 @@ export class FakeRpc implements RpcBackend {
       transactionIndex: tx,
       operationIndex: op,
       txHash: hash,
+      // CAP-67 events of classic operations come from the asset's SAC.
+      contractId: new Contract(token.contractId),
       topic: [
         xdr.ScVal.scvSymbol("transfer"),
         Address.fromString(from).toScVal(),
         Address.fromString(to).toScVal(),
-        xdr.ScVal.scvString("native"),
+        ...(token.sep41 ? [] : [xdr.ScVal.scvString("native")]),
       ],
       value: nativeToScVal(stroops, { type: "i128" }),
       toid,

@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "getLedgerEntries",
+    "params": {
+      "keys": [
+        "AAAAAAAAAAAatU2RhY0DjmrZk71EQfgp14yDQFXSga59gm2qh6FSWw=="
+      ]
+    }
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 13,
+    "result": {
+      "entries": [
+        {
+          "key": "AAAAAAAAAAAatU2RhY0DjmrZk71EQfgp14yDQFXSga59gm2qh6FSWw==",
+          "xdr": "AAAAAAAAAAAatU2RhY0DjmrZk71EQfgp14yDQFXSga59gm2qh6FSWwAAABdHuoZOAFxcgwAAAAEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAABcXIUAAAAAaxEweA==",
+          "lastModifiedLedgerSeq": 6052997,
+          "extXdr": "AAAAAA=="
+        }
+      ],
+      "latestLedger": 6053010
+    }
+  }
+}

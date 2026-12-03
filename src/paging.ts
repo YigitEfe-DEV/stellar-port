@@ -1,6 +1,5 @@
-import { beforeHistory, upstreamUnavailable } from "./errors.js";
-import type { HorizonPayment } from "./horizon.js";
-import { resolvePayments, transferFilters, type ParsedTransaction } from "./payments.js";
+import { beforeHistory, unsupportedRecord, upstreamUnavailable } from "./errors.js";
+import { paymentFilters, resolvePaymentRecords, type HorizonPaymentRecord, type ResolvedTransaction } from "./payment-records.js";
 import type { PageQuery } from "./query.js";
 import type { RpcBackend, RpcEvent } from "./rpc.js";
 import { decodeToid, encodeToid, parseToid } from "./toid.js";
@@ -26,11 +25,13 @@ import { decodeToid, encodeToid, parseToid } from "./toid.js";
  */
 
 export interface PaymentPage {
-  readonly records: readonly HorizonPayment[];
+  readonly records: readonly HorizonPaymentRecord[];
   /** The cursors for the self, next and prev links. */
   readonly cursors: { readonly self: string; readonly next: string; readonly prev: string };
-  /** True when the scan stopped on its call budget, not on data or the end of history. */
+  /** True when the scan stopped on its call or time budget, not on data or the end of history. */
   readonly truncated: boolean;
+  /** Which budget cut the scan, when `truncated`. */
+  readonly truncatedBy?: "call_budget" | "time_budget";
 }
 
 export interface PagingOptions {
@@ -47,7 +48,26 @@ export interface PagingOptions {
   readonly initialWindow?: number;
   /** Batch transaction lookups with getTransactions (default true). */
   readonly batch?: boolean;
+  /**
+   * Largest descending window, in ledgers. Defaults to 4096 for one account
+   * and 10 000 (the RPC maximum) for the global feed. Testnet 2026-12-03: an
+   * account getEvents over 8192+ ledgers that hold no match took 1-31 s and
+   * sometimes failed; 4096 stayed under ~2.5 s.
+   */
+  readonly maxWindow?: number;
+  /**
+   * Wall-clock budget of one page from its first RPC call, in ms (default
+   * 15 000); checked before and during every getEvents call. When it runs
+   * out, the page ends as `truncated` with `next` at the last fully scanned
+   * position: nothing is skipped, the client continues.
+   */
+  readonly deadlineMs?: number;
+  /** Clock for the deadline (tests). */
+  readonly now?: () => number;
 }
+
+/** A descending window call slower than this stops the window from growing. */
+const SLOW_CALL_MS = 2_000;
 
 const RPC_MAX_LIMIT = 10_000;
 const MAX_TX = (1 << 20) - 1;
@@ -63,29 +83,48 @@ export async function fetchPaymentPage(
   account: string | undefined,
   options: PagingOptions = {},
 ): Promise<PaymentPage> {
+  const now = options.now ?? (() => performance.now());
+  // The time budget covers the whole page, from its first RPC call.
+  const deadline = now() + (options.deadlineMs ?? 15_000);
   const health = await backend.getHealth();
-  const filters = transferFilters(account);
+  const filters = paymentFilters(account);
+  // The SAC contract ids depend on the network: never assume one.
+  const networkPassphrase = options.networkPassphrase ?? (await networkOf(backend));
   // One transaction cache per page: a transaction seen in two RPC batches is fetched once.
-  const transactions = new Map<string, Promise<ParsedTransaction | undefined>>();
+  const transactions = new Map<string, Promise<ResolvedTransaction | undefined>>();
+  // An operation's events can straddle two batches: one record per operation.
+  const seen = new Set<string>();
   const ctx: ScanContext = {
     backend,
     filters,
     health,
     budget: options.maxCalls ?? 20,
     initialWindow: options.initialWindow ?? (account !== undefined ? 1024 : 16),
+    maxWindow: Math.min(options.maxWindow ?? (account !== undefined ? 4096 : RPC_MAX_LIMIT), RPC_MAX_LIMIT),
+    now,
+    deadline,
+    stoppedBy: undefined,
     eventsPerCall: Math.min(options.eventsPerCall ?? 1000, RPC_MAX_LIMIT),
     resolve: async (events) => {
-      const resolved = await resolvePayments(backend, events, {
-        ...passphrase(options),
+      const resolved = await resolvePaymentRecords(backend, events, {
+        networkPassphrase,
+        ...(account !== undefined ? { account } : {}),
         transactions,
         ...(options.batch === false ? { batch: false } : {}),
       });
-      // A transfer whose transaction could not be read may be a payment: a
+      // An asset event whose transaction could not be read may be a payment: a
       // page without it would be silently short (ADR-002), so fail instead.
       if (resolved.skipped.transaction_unavailable > 0) {
         throw upstreamUnavailable("getTransaction", "transaction_unavailable");
       }
-      return resolved;
+      // The same for a payment-like operation Port cannot render.
+      const first = resolved.unsupported[0];
+      if (first !== undefined) {
+        throw unsupportedRecord(first.id, first.reason);
+      }
+      const payments = resolved.records.filter((r) => !seen.has(r.id));
+      for (const r of payments) seen.add(r.id);
+      return { payments };
     },
   };
 
@@ -115,21 +154,26 @@ export async function fetchPaymentPage(
       prev: first ? first.paging_token : selfCursor,
     },
     truncated: scan.truncated,
+    ...(scan.truncated ? { truncatedBy: ctx.stoppedBy ?? "call_budget" } : {}),
   };
 }
 
 interface ScanContext {
   readonly backend: RpcBackend;
-  readonly filters: ReturnType<typeof transferFilters>;
+  readonly filters: ReturnType<typeof paymentFilters>;
   readonly health: { latestLedger: number; oldestLedger: number };
   budget: number;
   readonly initialWindow: number;
+  readonly maxWindow: number;
   readonly eventsPerCall: number;
-  readonly resolve: (events: readonly RpcEvent[]) => Promise<{ payments: HorizonPayment[] }>;
+  readonly now: () => number;
+  readonly deadline: number;
+  stoppedBy: "call_budget" | "time_budget" | undefined;
+  readonly resolve: (events: readonly RpcEvent[]) => Promise<{ payments: HorizonPaymentRecord[] }>;
 }
 
 interface ScanResult {
-  readonly records: HorizonPayment[];
+  readonly records: HorizonPaymentRecord[];
   /** A Horizon cursor at the scan position, for an empty page cut by the budget. */
   readonly position?: string;
   readonly truncated: boolean;
@@ -157,19 +201,19 @@ export function rpcCursorAfter(toid: bigint): string {
 }
 
 async function scanAscending(ctx: ScanContext, bound: bigint | undefined, limit: number): Promise<ScanResult> {
-  const records: HorizonPayment[] = [];
+  const records: HorizonPaymentRecord[] = [];
   if (bound !== undefined && decodeToid(bound).ledger > ctx.health.latestLedger) {
     return { records, truncated: false };
   }
   let cursor = bound !== undefined ? rpcCursorAfter(bound) : undefined;
 
-  while (ctx.budget > 0) {
-    ctx.budget--;
-    const page = await ctx.backend.getEvents({
+  for (;;) {
+    const page = await boundedGetEvents(ctx, {
       filters: ctx.filters,
       ...(cursor !== undefined ? { cursor } : { startLedger: ctx.health.oldestLedger }),
       limit: ctx.eventsPerCall,
     });
+    if (page === undefined) break;
     records.push(
       ...(await resolveUntil(ctx, page.events, limit - records.length, "oldest-first", (p) =>
         bound === undefined || BigInt(p.paging_token) > bound,
@@ -192,14 +236,16 @@ async function scanDescending(ctx: ScanContext, bound: bigint | undefined, limit
   const upper = bound !== undefined ? Math.min(decodeToid(bound).ledger, latestLedger) : latestLedger;
   let end = upper + 1; // exclusive
   let window = ctx.initialWindow;
-  let collected: HorizonPayment[] = [];
+  let collected: HorizonPaymentRecord[] = [];
 
-  while (ctx.budget > 0 && end > oldestLedger) {
+  while (end > oldestLedger) {
     const start = Math.max(oldestLedger, end - window);
+    const started = ctx.now();
     const events = await eventsInRange(ctx, start, end);
     if (events === undefined) {
-      break; // budget ran out inside the window; its partial events are dropped
+      break; // a budget ran out inside the window; its partial events are dropped
     }
+    const slow = ctx.now() - started > SLOW_CALL_MS;
     const inRange = await resolveUntil(ctx, events, limit - collected.length, "newest-first", (p) =>
       bound === undefined || BigInt(p.paging_token) < bound,
     );
@@ -208,7 +254,8 @@ async function scanDescending(ctx: ScanContext, bound: bigint | undefined, limit
     if (collected.length >= limit) {
       return { records: collected.slice(-limit).reverse(), truncated: false };
     }
-    window = Math.min(window * 2, RPC_MAX_LIMIT);
+    // Empty ranges cost RPC a scan: grow only while calls stay fast.
+    if (!slow) window = Math.min(window * 2, ctx.maxWindow);
   }
 
   const records = collected.reverse();
@@ -225,27 +272,37 @@ async function scanDescending(ctx: ScanContext, bound: bigint | undefined, limit
  * stop once `need` payments are found. A window can hold hundreds of
  * candidate transactions while a page needs ten: resolving all of them was
  * the main cost of a page (testnet 2026-12-02: 335 lookups for 50 records).
- * Returns the payments in ascending order.
+ * Since W06 nearly every asset event needs its transaction (SAC transfers of
+ * contract calls are `invoke_host_function` payments), so the first chunk is
+ * sized to the page (two events per wanted record, at least 8) and doubles
+ * up to 256. Returns the payments in ascending order.
  */
 async function resolveUntil(
   ctx: ScanContext,
   events: readonly RpcEvent[],
   need: number,
   direction: "oldest-first" | "newest-first",
-  keep: (payment: HorizonPayment) => boolean,
-): Promise<HorizonPayment[]> {
-  const chunk = Math.max(need * 2, 64);
-  let found: HorizonPayment[] = [];
+  keep: (payment: HorizonPaymentRecord) => boolean,
+): Promise<HorizonPaymentRecord[]> {
+  let chunk = Math.max(need * 2, 8);
+  const grow = () => {
+    chunk = Math.min(chunk * 2, Math.max(256, need * 2));
+  };
+  let found: HorizonPaymentRecord[] = [];
   if (direction === "oldest-first") {
-    for (let i = 0; i < events.length && found.length < need; i += chunk) {
+    for (let i = 0; i < events.length && found.length < need; ) {
       const { payments } = await ctx.resolve(events.slice(i, i + chunk));
       found = [...found, ...payments.filter(keep)];
+      i += chunk;
+      grow();
     }
     return found;
   }
-  for (let end = events.length; end > 0 && found.length < need; end -= chunk) {
+  for (let end = events.length; end > 0 && found.length < need; ) {
     const { payments } = await ctx.resolve(events.slice(Math.max(0, end - chunk), end));
     found = [...payments.filter(keep), ...found];
+    end -= chunk;
+    grow();
   }
   return found;
 }
@@ -255,17 +312,16 @@ async function eventsInRange(ctx: ScanContext, start: number, end: number): Prom
   const events: RpcEvent[] = [];
   let cursor: string | undefined;
   for (;;) {
-    if (ctx.budget <= 0) {
-      return undefined;
-    }
-    ctx.budget--;
     // RPC refuses a cursor together with a ledger range, so continuation pages
     // drop endLedger and are clipped here.
-    const page = await ctx.backend.getEvents({
+    const page = await boundedGetEvents(ctx, {
       filters: ctx.filters,
       ...(cursor === undefined ? { startLedger: start, endLedger: end } : { cursor }),
       limit: ctx.eventsPerCall,
     });
+    if (page === undefined) {
+      return undefined;
+    }
     for (const event of page.events) {
       if (event.ledger >= end) {
         return events;
@@ -279,6 +335,45 @@ async function eventsInRange(ctx: ScanContext, start: number, end: number): Prom
   }
 }
 
-function passphrase(options: PagingOptions) {
-  return options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {};
+/**
+ * One getEvents call within the page's call and time budgets, or undefined
+ * when a budget ran out (before the call, or while it was in flight: its
+ * answer is then not used, so the scan position stays where it was).
+ */
+async function boundedGetEvents(
+  ctx: ScanContext,
+  request: Parameters<RpcBackend["getEvents"]>[0],
+): Promise<Awaited<ReturnType<RpcBackend["getEvents"]>> | undefined> {
+  if (ctx.budget <= 0) {
+    ctx.stoppedBy = "call_budget";
+    return undefined;
+  }
+  const left = ctx.deadline - ctx.now();
+  if (left <= 0) {
+    ctx.stoppedBy = "time_budget";
+    return undefined;
+  }
+  ctx.budget--;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), left);
+  });
+  const call = ctx.backend.getEvents(request);
+  try {
+    const page = await Promise.race([call, expired]);
+    if (page === undefined) {
+      call.catch(() => undefined); // abandoned: a late failure must not surface
+      ctx.stoppedBy = "time_budget";
+    }
+    return page;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function networkOf(backend: RpcBackend): Promise<string> {
+  if (!backend.getNetwork) {
+    throw upstreamUnavailable("getNetwork", "method_unavailable");
+  }
+  return (await backend.getNetwork()).passphrase;
 }

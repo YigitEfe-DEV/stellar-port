@@ -344,3 +344,126 @@ cursors). Records list `fee_meta_xdr` as unavailable, as the single lookup.
 Assumptions to verify live: getTransactions returns an under-full batch only
 at the latest ledger (no sparse batches); Horizon's page links for
 `include_failed=true` (Port's links carry cursor/limit/order only).
+
+## Roadmap week 06 status (2026-12-03, workstream 1): payment-like operations (CAP-67)
+
+`/payments` and `/accounts/{id}/payments` now list every operation Horizon
+lists there. Horizon's rule (`IsPayment()`, stellar-horizon
+`internal/ingest/processors/operations_processor.go`, main @ 4e13b1b):
+`create_account`, `payment`, `path_payment_strict_receive`,
+`path_payment_strict_send`, `account_merge`, and `invoke_host_function` when
+the transaction emitted at least one Stellar Asset Contract
+`transfer`/`mint`/`clawback`/`burn` event. Port (`src/payment-records.ts`):
+
+- RPC filter: `transfer`, `mint`, `burn`, `clawback` contract events (global:
+  4 topic patterns; account: 5, the RPC maximum per filter). An event only
+  *locates* an operation, and only if its contract is the SAC of the SEP-11
+  asset in its last topic (custom tokens are ignored).
+- The record is built as Horizon's `Details()` builds it: from the envelope
+  (amounts, assets, path, muxed `*_muxed`/`*_muxed_id`), the result
+  (`source_amount` of strict receive = `SendAmount()`, `amount` of strict send
+  = `DestAmount()`, go-stellar-sdk `xdr/path_payment_result.go`) and the
+  meta (`sponsor` of a created entry; SAC events of `invoke_host_function`
+  parsed with Horizon's V4 rules, `internal/ingest/contractevents/events.go`).
+  `parameters[].type` uses the Go `ScVal.ArmForSwitch` names, `function` the
+  Go `HostFunctionType.String()` names (go-stellar-sdk `xdr/xdr_generated.go`).
+- One record per operation (events of one operation deduplicated across
+  chunks and RPC pages). Amounts stay bigint (i128 two's complement).
+- Account feeds apply Horizon's `Participants()`: classic = source or
+  destination; `invoke_host_function` = source or an address of its SAC
+  changes. An offer owner hit by a path-payment trade event is skipped.
+- Not derivable or not captured, never guessed: `CreateContract`/`V2` host
+  functions with SAC events (`address`/`salt` encoding not captured) and SAC
+  events in meta V3 → the page fails with 501 `unsupported_record`
+  (`extras.operation_id`), never returned short. A transaction that cannot be
+  read still fails the page with 503.
+- Without `networkPassphrase`, the page reads it from `getNetwork` (SAC ids
+  depend on the network); before, testnet was assumed.
+
+Evidence: fixture set `test/fixtures/testnet/2026-12-03` (captured
+2026-12-03T09:06Z, horizon-testnet / soroban-testnet RPC window
+5932045–6053004): 7 ledgers, one per type plus a payment sent by its issuer
+(CAP-67 `mint`). `payment-records.test.ts`: for all 7 ledgers Port's records
+`toEqual` Horizon `/ledgers/{L}/payments` (links included, 31 records: 14
+payment, 10 invoke_host_function, 2 create_account, 2 account_merge, 2
+path_payment_strict_send, 1 path_payment_strict_receive); for 45 account feeds
+(every G participant of each ledger) Port equals Horizon except D19.
+
+Defects found:
+
+| Id | Defect | Status |
+| --- | --- | --- |
+| D19 | Account feed misses operations whose only link to the account appears in no CAP-67 event: the account is only the issuer of a minted/burned asset (`mint`/`burn` carry one address), or only the source of an `invoke_host_function` whose SAC events move other addresses' funds. Pinned in `payment-records.test.ts` (1 case in the 2026-12-03 set: ledger 6052983, `GA45545C…`). Fix needs a source/issuer index (W07 event store) | open |
+| D20 | SSE `/payments` (`src/sse.ts`, Person 3) still uses `resolvePayments` + `transferFilters`: streams only `payment` records. Switch to `resolvePaymentRecords` + `paymentFilters`, pass `account`, dedupe by record id across RPC pages | open, needs `src/sse.ts` |
+| — | `from_muxed`/`from_muxed_id` were never written for a muxed payment source (Horizon writes them); fixed in the new builder, no muxed fixture yet | fixed, synthetic only |
+
+Cost: every asset event now costs a transaction lookup (SAC transfers of
+contract calls are payments). Pages resolve events in adaptive chunks (2 per
+wanted record, at least 8, doubling to 256) instead of fixed 64-event chunks.
+ADR-001 rule 5 note: Horizon itself lists SAC movements of contract calls as
+`invoke_host_function` payments, so they are classic Horizon semantics; the
+extended feed stays for movements Horizon does not list (SEP-41 tokens).
+
+## Root `_links` (2026-12-03, workstream 1)
+
+`GET /` now carries Horizon's whole root `_links` set (23 links, Horizon's
+order and templates, `include_failed` in `payments`/`operations` included),
+every href from `publicBaseUrl`, plus `port_capabilities`. Out-of-profile
+targets answer 501 `unsupported_endpoint`, as before. `friendbot` is omitted:
+it points at a separate service and Horizon writes it only when configured.
+`history_latest_ledger_closed_at` was already derived (getHealth
+`latestLedgerCloseTime`); the 2026-12-03 set pins the format on one ledger
+(Horizon root 6053028 `2026-12-03T09:06:27Z` = RPC getLedgers close time
+`1796288787`). Evidence: `root-links.test.ts` against `horizon/root` (12-01)
+and `horizon/root_latest` (12-03). Golden corpus `root` stays `mismatched`
+(non-financial: `friendbot`, `port_capabilities`, and the field skews listed
+in that test); its comment "root _links not produced yet" is stale (Person 2
+file, outcome unchanged so not edited).
+
+## Account payment scans: bounded time (2026-12-03, workstream 1)
+
+Finding (Person 2 live shadow run, reproduced): `GET /accounts/{id}/payments`
+for a sparse account answered 503 `upstream_unavailable` (`getEvents`
+timeout) after 54–56 s, while `/payments` worked. Cause: the descending scan
+doubled its window to 10 000 ledgers; RPC getEvents with the account filter
+over a range holding no match scans every ledger of it. Measured live
+(soroban-testnet, RPC window ~5 935 400–6 056 400, account
+`GDM6KOE2…`, 2 matches in the window):
+
+| Window (ledgers) | Recent (≤ 30 000 old) | Older (60 000–110 000 old) |
+| --- | --- | --- |
+| 1024 | 0.2–0.3 s | 2.1–2.6 s |
+| 2048 | 0.3 s | 0.4–1.0 s |
+| 4096 | 0.3–0.6 s | 0.7–2.4 s |
+| 8192 | 0.9–5.7 s | 0.7 s – >10 s (error) |
+| 10 000 | 0.6–4.7 s | 4.4–30.8 s |
+
+With the 10 s per-call timeout and 2 retries, one slow window costs 30 s and
+the page fails. A busy account (`GDBXA45U…`) fills the 1000-event limit in
+< 1 s at any window and was never slow.
+
+Fix (`src/paging.ts`):
+
+- account windows are capped at 4096 ledgers (global feed: 10 000) and stop
+  doubling after a call slower than 2 s;
+- a page has a 15 s wall-clock budget from its first RPC call, checked
+  before and raced against every getEvents call. When it runs out the page
+  ends `truncated` with `next` at the last fully scanned position (a window
+  cut mid-way is dropped and rescanned by the next page): no record is
+  skipped (`paging.test.ts` "ends a page on its time budget with
+  time_budget and resumes without loss", "answers within the budget when a
+  getEvents call never returns");
+- a truncated HTTP page carries `port_paging: { truncated: true, reason:
+  "call_budget" | "time_budget" }` (Port extension); a complete page has no
+  such field. Before, a call-budget cut was invisible in the body.
+
+Live after the fix, same sparse account, `order=desc&limit=10`: 15.0 s, 2
+records, `truncated`/`time_budget`, `next` = last record; following `next`:
+15.0 s, 0 records, `truncated`, `next` moved from ledger 6 052 904 to
+6 012 969. Busy account: 3.2 s, 10 records, complete.
+
+Open: a page cut with 0 records is still an empty page; a Horizon SDK that
+stops at the first empty page without reading `port_paging` stops early.
+Full fix needs the W07 event store (per-account index). The deadline makes
+the body depend on timing for slow scans (records are the same, only where
+the page ends differs).
