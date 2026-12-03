@@ -137,6 +137,19 @@ update both together), its matrix row (`matrix`), the 1-based `column` and the
 RPC-native replacement. Textual: it can
 over-report unrelated `.payments()` calls and miss dynamic ones.
 
+## Codemod RPC-native target (`src/codemod/index.ts`)
+
+`migrateSource(source)` keeps the Port target (Horizon client to `PortClient`).
+`migrateSource(source, { target: "rpc" })` rewrites only same-shape cases:
+`Horizon.Server` to `rpc.Server`, the testnet Horizon URL literal in
+`new rpc.Server(...)` to `https://soroban-testnet.stellar.org`, `.loadAccount(`
+to `.getAccount(` (returns id and sequence only), and the SDK import (`rpc`
+added, `Horizon` dropped when unused). Every other scanner finding
+(`.payments()`, `.stream(`, `.submitTransaction(`, Horizon URLs, other server
+URLs) is left unchanged and returned as a `manual` change with its line and
+RPC-native replacement. Submissions and streams are never rewritten. The
+`stellar-port codemod` command does not expose `--target` yet.
+
 ## Exit Readiness (`src/migration/readiness/`)
 
 From a ScanReport and optionally a ParityReport. Checks (sorted by id):

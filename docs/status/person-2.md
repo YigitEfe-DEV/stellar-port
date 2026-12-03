@@ -15,7 +15,7 @@ Last update: 2026-12-03. Tool guarantees: [../migration.md](../migration.md).
 | SSE parity harness + CLI `parity-sse` | done | `src/migration/parity/sse.ts`; `test/migration/sse-parity.test.ts` (14 tests: two fake SSE servers, Last-Event-ID reconnect, duplicate, gap, order, amount, timeout, status, CLI) |
 | Shadow Mode: read-only mirroring, never duplicate a submission | done | `src/migration/shadow/`; `test/migration/shadow.test.ts` ("forwards POST /transactions to the primary exactly once and never mirrors it", "does not forward a failed submission twice", isolation, redaction, bounded queue, HEAD, gzip, SSE) |
 | Dependency scanner (`ScanReport`) for Horizon SDK usage | done | `src/migration/scan/`; `test/migration/scan.test.ts` |
-| Codemod: Horizon client to Port and RPC-native targets | partial | textual `migrateSource` unchanged; RPC-native rewrite not started (scanner reports the RPC-native method per call site) |
+| Codemod: Horizon client to Port and RPC-native targets | partial | Port target unchanged (default). RPC target `migrateSource(src, { target: "rpc" })`: client, testnet URL, `loadAccount`, import; everything else reported as `manual`. `test/migration/codemod-rpc.test.ts`. Open: CLI flag (`src/cli.ts`, Person 3), more call rewrites |
 | Exit Readiness Engine (`ReadinessReport`) | done | `src/migration/readiness/`; `test/migration/readiness.test.ts` |
 | CLI `parity`, `parity-sse`, `shadow`, `scan`, `readiness` | done | `src/migration/cli.ts`; `test/migration/cli.test.ts`. `shadow` command itself only smoke-registered; behaviour tested on `createShadowProxy` |
 
@@ -79,7 +79,7 @@ Horizon stream closed once and the harness resumed it with `Last-Event-ID`.
 
 - Repeat the live run with `--trustline-asset` / `--account-keys-horizon` and after the payment-type work (week 06); a longer run with a cursor-pinned request set to separate skew from gaps automatically.
 - Capture a paired RPC set where Horizon and RPC are read at the same ledger, so the account record needs no skew exclusion.
-- Codemod RPC-native targets.
+- Codemod RPC-native target: CLI `--target rpc` (needs `src/cli.ts`), rewrites beyond the client/`loadAccount` cases.
 - Shadow Mode still proxies streams without comparing them; use `parity-sse` for streams.
 
 ## Requests to other workstreams
