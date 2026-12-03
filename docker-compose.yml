@@ -1,0 +1,35 @@
+# Stellar Port against the public Stellar testnet RPC.
+#   docker compose up --build
+# Port: http://127.0.0.1:3000  (published on loopback only)
+# Override with env: STELLAR_RPC_URL, STELLAR_NETWORK_PASSPHRASE, PORT_PUBLIC_URL.
+# No secrets are needed or stored here. Port is read only.
+name: stellar-port
+
+services:
+  port:
+    build: .
+    image: stellar-port:local
+    restart: unless-stopped
+    command:
+      - serve
+      - --rpc
+      - ${STELLAR_RPC_URL:-https://soroban-testnet.stellar.org}
+      - --network
+      - ${STELLAR_NETWORK_PASSPHRASE:-Test SDF Network ; September 2015}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+      # HAL links are built from this URL, never from the Host header.
+      - --public-url
+      - ${PORT_PUBLIC_URL:-http://127.0.0.1:3000}
+    environment:
+      # Optional, e.g. --network-family-autoselection-attempt-timeout=2000 on
+      # links where Node's 250 ms happy-eyeballs default times out (see
+      # docs/operations/deployment.md).
+      NODE_OPTIONS: ${NODE_OPTIONS:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

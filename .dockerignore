@@ -1,0 +1,19 @@
+# Only package files, tsconfig.json, src/, dashboard/ and scripts/ are needed.
+.git
+.github
+.claude
+node_modules
+dist
+coverage
+test
+docs
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose.yml
+.dockerignore
+.vscode
+.idea

@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# Stellar Port: Horizon compatible REST/SSE bridge over Stellar RPC.
+# Read only. No secrets are baked into the image; configuration is CLI flags.
+
+ARG NODE_IMAGE=node:22.23.5-alpine3.24
+
+# ---- build: install all deps, compile TypeScript, drop dev deps ----
+FROM ${NODE_IMAGE} AS build
+WORKDIR /app
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build \
+ && npm prune --omit=dev --no-audit --no-fund \
+ && npm cache clean --force
+
+# ---- runtime: compiled output and production deps only, non-root ----
+FROM ${NODE_IMAGE} AS runtime
+ENV NODE_ENV=production
+# tini as PID 1: forwards SIGTERM so `docker stop` ends Node at once instead
+# of waiting for the kill timeout (Node as PID 1 ignores SIGTERM).
+RUN apk add --no-cache tini
+WORKDIR /app
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/dist ./dist
+# The official image ships an unprivileged `node` user (uid 1000).
+USER node
+EXPOSE 3000
+# GET / calls RPC getHealth, so the check fails when the upstream RPC is down.
+# It assumes `--port 3000`; override the healthcheck if you change the port.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["/sbin/tini", "--", "node", "dist/cli.js"]
+# `--rpc` is required and has no default; pass it in `docker run ... serve --rpc <url>`.
+CMD ["serve", "--host", "0.0.0.0", "--port", "3000"]
