@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/ledgers/6053001/payments?limit=200"
+  },
+  "status": 200,
+  "body": {
+    "_links": {
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6053001/payments?cursor=&limit=200&order=asc"
+      },
+      "next": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6053001/payments?cursor=25997441337692161&limit=200&order=asc"
+      },
+      "prev": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6053001/payments?cursor=25997441337663489&limit=200&order=desc"
+      }
+    },
+    "_embedded": {
+      "records": [
+        {
+          "_links": {
+            "self": {
+              "href": "https://horizon-testnet.stellar.org/operations/25997441337663489"
+            },
+            "transaction": {
+              "href": "https://horizon-testnet.stellar.org/transactions/f4c9cf0c307631d6b785803b132d83544543676ee447af429faeb8bae6a3e162"
+            },
+            "effects": {
+              "href": "https://horizon-testnet.stellar.org/operations/25997441337663489/effects"
+            },
+            "succeeds": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=desc&cursor=25997441337663489"
+            },
+            "precedes": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=asc&cursor=25997441337663489"
+            }
+          },
+          "id": "25997441337663489",
+          "paging_token": "25997441337663489",
+          "transaction_successful": true,
+          "source_account": "GDLPGUOQ63GT2BTNWXIIU35DU233VGDL7R2NJMQMAU4PNYMDLOQJ42O6",
+          "type": "payment",
+          "type_i": 1,
+          "created_at": "2026-12-03T09:04:12Z",
+          "transaction_hash": "f4c9cf0c307631d6b785803b132d83544543676ee447af429faeb8bae6a3e162",
+          "asset_type": "credit_alphanum4",
+          "asset_code": "CDRY",
+          "asset_issuer": "GCGGSHMK4QIHLUQFG57DEUOMWYIREKR3PIEWWJYZLPNFLSGWGSUHXZ7J",
+          "from": "GDLPGUOQ63GT2BTNWXIIU35DU233VGDL7R2NJMQMAU4PNYMDLOQJ42O6",
+          "to": "GCGGSHMK4QIHLUQFG57DEUOMWYIREKR3PIEWWJYZLPNFLSGWGSUHXZ7J",
+          "amount": "1566.8700000"
+        },
+        {
+          "_links": {
+            "self": {
+              "href": "https://horizon-testnet.stellar.org/operations/25997441337692161"
+            },
+            "transaction": {
+              "href": "https://horizon-testnet.stellar.org/transactions/c0cbc66e980e5f9d3560f5154c22f0cd3ccd960740f091709d1a51ebcb3ca364"
+            },
+            "effects": {
+              "href": "https://horizon-testnet.stellar.org/operations/25997441337692161/effects"
+            },
+            "succeeds": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=desc&cursor=25997441337692161"
+            },
+            "precedes": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=asc&cursor=25997441337692161"
+            }
+          },
+          "id": "25997441337692161",
+          "paging_token": "25997441337692161",
+          "transaction_successful": true,
+          "source_account": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+          "type": "invoke_host_function",
+          "type_i": 24,
+          "created_at": "2026-12-03T09:04:12Z",
+          "transaction_hash": "c0cbc66e980e5f9d3560f5154c22f0cd3ccd960740f091709d1a51ebcb3ca364",
+          "function": "HostFunctionTypeHostFunctionTypeInvokeContract",
+          "parameters": [
+            {
+              "value": "AAAAEgAAAAEw8EBqbZh4gmqnRw3r9RnrGSKq/Q1bT0DsqZFQs10Pcw==",
+              "type": "Address"
+            },
+            {
+              "value": "AAAADwAAAA1yZXBsYWNlX2JhdGNoAAAA",
+              "type": "Sym"
+            },
+            {
+              "value": "AAAAEgAAAAAAAAAAw3BztA207dD6ilwnBvExGIf3/OxhFDc51Y6iCOdSqWE=",
+              "type": "Address"
+            },
+            {
+              "value": "AAAAAwAAAAA=",
+              "type": "U32"
+            },
+            {
+              "value": "AAAAEAAAAAEAAAAIAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAAAAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP6wAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAAEkAAAAPAAAABHRpY2sAAAADAAAtVQAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAAAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD+wAAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAABVAAAADwAAAAR0aWNrAAAAAwAALVsAAAARAAAAAQAAAAQAAAAPAAAABmlzX2JpZAAAAAAAAAAAAAAAAAAPAAAABW5vbmNlAAAAAAAABQAAAaCNCg/tAAAADwAAAAhxdHlfbG90cwAAAAUAAAAAAAAAYQAAAA8AAAAEdGljawAAAAMAAC1gAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAAAAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP7gAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAAG0AAAAPAAAABHRpY2sAAAADAAAtZgAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAAAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD+8AAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAAB5AAAADwAAAAR0aWNrAAAAAwAALWwAAAARAAAAAQAAAAQAAAAPAAAABmlzX2JpZAAAAAAAAAAAAAAAAAAPAAAABW5vbmNlAAAAAAAABQAAAaCNCg/wAAAADwAAAAhxdHlfbG90cwAAAAUAAAAAAAAAhQAAAA8AAAAEdGljawAAAAMAAC1yAAAAEQAAAAEAAAAEAAAADwAAAAZpc19iaWQAAAAAAAAAAAAAAAAADwAAAAVub25jZQAAAAAAAAUAAAGgjQoP8QAAAA8AAAAIcXR5X2xvdHMAAAAFAAAAAAAAAJEAAAAPAAAABHRpY2sAAAADAAAtdwAAABEAAAABAAAABAAAAA8AAAAGaXNfYmlkAAAAAAAAAAAAAAAAAA8AAAAFbm9uY2UAAAAAAAAFAAABoI0KD/IAAAAPAAAACHF0eV9sb3RzAAAABQAAAAAAAACdAAAADwAAAAR0aWNrAAAAAwAALX0=",
+              "type": "Vec"
+            }
+          ],
+          "address": "",
+          "salt": "",
+          "asset_balance_changes": [
+            {
+              "asset_type": "native",
+              "type": "transfer",
+              "from": "CAYPAQDKNWMHRATKU5DQ327VDHVRSIVK7UGVWT2A5SUZCUFTLUHXH2JA",
+              "to": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+              "amount": "9200.0000000"
+            },
+            {
+              "asset_type": "native",
+              "type": "transfer",
+              "from": "GDBXA45UBW2O3UH2RJOCOBXRGEMIP5745RQRINZZ2WHKECHHKKUWDOBH",
+              "to": "CAYPAQDKNWMHRATKU5DQ327VDHVRSIVK7UGVWT2A5SUZCUFTLUHXH2JA",
+              "amount": "9200.0000000"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

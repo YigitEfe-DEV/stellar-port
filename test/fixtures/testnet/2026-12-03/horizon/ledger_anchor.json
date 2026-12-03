@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/ledgers/6052997"
+  },
+  "status": 200,
+  "body": {
+    "_links": {
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6052997"
+      },
+      "transactions": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6052997/transactions{?cursor,limit,order}",
+        "templated": true
+      },
+      "operations": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6052997/operations{?cursor,limit,order}",
+        "templated": true
+      },
+      "payments": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6052997/payments{?cursor,limit,order}",
+        "templated": true
+      },
+      "effects": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/6052997/effects{?cursor,limit,order}",
+        "templated": true
+      }
+    },
+    "id": "421d7a3091a9214259c7e621e5f79c2da015b8d12fbcd765b478ec9a05701987",
+    "paging_token": "25997424157786112",
+    "hash": "421d7a3091a9214259c7e621e5f79c2da015b8d12fbcd765b478ec9a05701987",
+    "prev_hash": "442b38c7a21058d01234d92d359397565189821e75d741a64345f2d555946585",
+    "sequence": 6052997,
+    "successful_transaction_count": 23,
+    "failed_transaction_count": 4,
+    "operation_count": 23,
+    "tx_set_operation_count": 29,
+    "closed_at": "2026-12-03T09:03:52Z",
+    "total_coins": "100000000000.0000000",
+    "fee_pool": "5055085.6219890",
+    "base_fee_in_stroops": 100,
+    "base_reserve_in_stroops": 5000000,
+    "max_tx_set_size": 200,
+    "protocol_version": 30,
+    "header_xdr": "AAAAHkQrOMeiEFjQEjTZLTWTl1ZRiYIedddBpkNF8tVVlGWF4G2FNGZKlozKrxZ374HzllYpaxpvSm8/aHfRJB1tY3oAAAAAaxEweAAAAAAAAAADAAABojslVdgAAAAAtV0Qsrt9KE7VwDpHpeG1kMkPV4NVRxzEUHu+ggTSPIsAAABA5FhPO82wwbwg3ULqcz9xXMj54sGPg1wmndNwVdlF7Dq6By6coTp65Sc55zlSpTB0uQKSbkm0BW8AU+NVKV5tDUE8avfx8LLIAtuBA7aEuaMao/C0uM+KvAY5RQuUoufhOnpFFBvibtOkaGXiiHfnKOwy1w8GPYe666HVkde5wToAXFyFDeC2s6dkAAAAAC35ydP88gAAAAAAAAAAABB9+wAAAGQATEtAAAAAyN4YnYmJ6nFqRzpsryi66H9ROTFP1LfaTMHfs3L0L6lDPrdPBivNI14wWml9b59upiQpt8O33l3au3bzQQwM/pbWoC699IMB8maq2Xic40eIcSZ2I9X6qQuPHJYrRbp/VUTAaAz0AcKXg+0YuEt37ZCofX9OhI4/zMdPViWaDD1oAAAAAA=="
+  }
+}

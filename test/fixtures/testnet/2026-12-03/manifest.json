@@ -1,0 +1,54 @@
+{
+  "capturedAt": "2026-12-03T09:06:34.337Z",
+  "horizon": "https://horizon-testnet.stellar.org",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "rpcWindow": {
+    "oldestLedger": 5932045,
+    "latestLedger": 6053004
+  },
+  "paymentTypes": {
+    "payment": {
+      "id": "25997441337663489",
+      "ledger": 6053001,
+      "transactionHash": "f4c9cf0c307631d6b785803b132d83544543676ee447af429faeb8bae6a3e162"
+    },
+    "create_account": {
+      "id": "25997475697405953",
+      "ledger": 6053009,
+      "transactionHash": "a2fb31b99a9497b57d52741cece9d0511ba7081992ae3158402ad9331cbe67d0"
+    },
+    "path_payment_strict_send": {
+      "id": "25997291013808129",
+      "ledger": 6052966,
+      "transactionHash": "65f1b01c81e8f2b2892710d3b0257925728b8218c0f2a746e7f3394c61354a8c"
+    },
+    "path_payment_strict_receive": {
+      "id": "25997024725843970",
+      "ledger": 6052904,
+      "transactionHash": "effed297319120eadb745f4542340c9fc8f3f65819cce9ef79ff0aea4e554460"
+    },
+    "account_merge": {
+      "id": "25997364028260353",
+      "ledger": 6052983,
+      "transactionHash": "90be9908030493e580ec69521a16ddb0fb0c8421f409f118fbefa95c091c6034"
+    },
+    "invoke_host_function": {
+      "id": "25997479992397825",
+      "ledger": 6053010,
+      "transactionHash": "a2975651236d400b558968ccc2c5bcf51610ddd8687a4e56ae4b2e2ee72c92ca"
+    },
+    "payment_from_issuer": {
+      "id": "25997432747728904",
+      "ledger": 6052999,
+      "transactionHash": "51a571da627d19a0e32d8ae61b0070cafeecad401abb998db29bba3bf9820c51"
+    }
+  },
+  "anchor": {
+    "ledger": 6052997,
+    "transactionHash": "50423fdff0446924d489cfcec24b1dc36ef82de03cc543a82f3b46170e693837",
+    "pagingToken": "25997424157818881",
+    "from": "GANLKTMRQWGQHDTK3GJ32RCB7AU5PDEDIBK5FANOPWBG3KUHUFJFXAZB",
+    "to": "GDCBMI7L7UJWMZPQJ4EHZHLJ3SORYQAPXQTKS7YXFL7672WELOENYUYR",
+    "assetType": "native"
+  }
+}

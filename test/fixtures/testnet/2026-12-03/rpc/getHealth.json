@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "getHealth",
+    "params": null
+  },
+  "status": 200,
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "status": "healthy",
+      "latestLedger": 6053004,
+      "latestLedgerCloseTime": "1796288667",
+      "oldestLedger": 5932045,
+      "oldestLedgerCloseTime": "1795683868",
+      "ledgerRetentionWindow": 120960
+    }
+  }
+}

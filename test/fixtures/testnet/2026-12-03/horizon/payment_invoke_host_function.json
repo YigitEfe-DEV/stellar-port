@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/operations/25997458517643265"
+  },
+  "status": 200,
+  "body": {
+    "_links": {
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/operations/25997458517643265"
+      },
+      "transaction": {
+        "href": "https://horizon-testnet.stellar.org/transactions/0804afd04cc778882b576e002fd6006072b33cc100b8ba067c8dfa306a7f77d4"
+      },
+      "effects": {
+        "href": "https://horizon-testnet.stellar.org/operations/25997458517643265/effects"
+      },
+      "succeeds": {
+        "href": "https://horizon-testnet.stellar.org/effects?order=desc&cursor=25997458517643265"
+      },
+      "precedes": {
+        "href": "https://horizon-testnet.stellar.org/effects?order=asc&cursor=25997458517643265"
+      }
+    },
+    "id": "25997458517643265",
+    "paging_token": "25997458517643265",
+    "transaction_successful": true,
+    "source_account": "GAEBJSJX2NYPHHLPXPUL5V2FUT7UHZZBXYHOMPYKJXN7HP7V27XV63UJ",
+    "type": "invoke_host_function",
+    "type_i": 24,
+    "created_at": "2026-12-03T09:04:32Z",
+    "transaction_hash": "0804afd04cc778882b576e002fd6006072b33cc100b8ba067c8dfa306a7f77d4",
+    "function": "HostFunctionTypeHostFunctionTypeInvokeContract",
+    "parameters": [
+      {
+        "value": "AAAAEgAAAAErkKZSI2bMpttWnx94swvTPIXxM7bxldVOGHRMp5vUUQ==",
+        "type": "Address"
+      },
+      {
+        "value": "AAAADwAAAB53aXRoZHJhd19jb2xsYXRlcmFsX2FuZF9yZWRlZW0AAA==",
+        "type": "Sym"
+      },
+      {
+        "value": "AAAAAwAAAAE=",
+        "type": "U32"
+      },
+      {
+        "value": "AAAAEgAAAAAAAAAACBTJN9Nw851vu+i+10Wk/0PnIb4O5j8KTdvzv/XX718=",
+        "type": "Address"
+      },
+      {
+        "value": "AAAAAwAAAAI=",
+        "type": "U32"
+      },
+      {
+        "value": "AAAABQAAAAAAH18f",
+        "type": "U64"
+      },
+      {
+        "value": "AAAAEQAAAAEAAAAEAAAADwAAAAJpZAAAAAAAAwAAAAAAAAAPAAAABXNlZWQxAAAAAAAAAQAAAA8AAAAFc2VlZDIAAAAAAAABAAAADwAAAAN0YWcAAAAAAwAAAAA=",
+        "type": "Map"
+      }
+    ],
+    "address": "",
+    "salt": "",
+    "asset_balance_changes": [
+      {
+        "asset_type": "credit_alphanum4",
+        "asset_code": "SOL",
+        "asset_issuer": "GAGVZMODPYFTULIVSY3RGFADIC5LF4LLSN37N4MFWGNZ57TYBXL2LQQX",
+        "type": "transfer",
+        "from": "CAVZBJSSENTMZJW3K2PR66FTBPJTZBPRGO3PDFOVJYMHITFHTPKFCKYP",
+        "to": "GAEBJSJX2NYPHHLPXPUL5V2FUT7UHZZBXYHOMPYKJXN7HP7V27XV63UJ",
+        "amount": "0.2088811"
+      }
+    ]
+  }
+}
