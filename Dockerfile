@@ -2,10 +2,9 @@
 # Stellar Port: Horizon compatible REST/SSE bridge over Stellar RPC.
 # Read only. No secrets are baked into the image; configuration is CLI flags.
 
-ARG NODE_IMAGE=node:22.23.5-alpine3.24
 
 # ---- build: install all deps, compile TypeScript, drop dev deps ----
-FROM ${NODE_IMAGE} AS build
+FROM node:22.23.5-alpine3.24 AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
@@ -16,7 +15,7 @@ RUN npm run build \
  && npm cache clean --force
 
 # ---- runtime: compiled output and production deps only, non-root ----
-FROM ${NODE_IMAGE} AS runtime
+FROM node:22.23.5-alpine3.24 AS runtime
 ENV NODE_ENV=production
 # tini as PID 1: forwards SIGTERM so `docker stop` ends Node at once instead
 # of waiting for the kill timeout (Node as PID 1 ignores SIGTERM).
