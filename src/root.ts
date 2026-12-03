@@ -16,6 +16,8 @@ export function closeTimeOf(unixSeconds: string): string {
 export function rootLinks(base: string): Record<string, Link> {
   return {
     account: { href: `${base}/accounts/{account_id}`, templated: true },
+    ledger: { href: `${base}/ledgers/{sequence}`, templated: true },
+    ledgers: { href: `${base}/ledgers{?cursor,limit,order}`, templated: true },
     payments: { href: `${base}/payments{?cursor,limit,order}`, templated: true },
     self: { href: `${base}/` },
     transaction: { href: `${base}/transactions/{hash}`, templated: true },

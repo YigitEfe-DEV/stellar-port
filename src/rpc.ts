@@ -48,7 +48,7 @@ export interface RpcBackend {
    * ledger-meta index use it.
    */
   getLedgers?(request: { startLedger?: number; cursor?: string; limit: number }): Promise<{
-    ledgers: ReadonlyArray<{ sequence: number; ledgerCloseTime: string; metadataXdr?: string }>;
+    ledgers: ReadonlyArray<{ sequence: number; ledgerCloseTime: string; hash?: string; headerXdr?: string; metadataXdr?: string }>;
     cursor: string;
     latestLedger: number;
     oldestLedger: number;

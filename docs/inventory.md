@@ -301,3 +301,29 @@ byte-identical, metadata is not decoded).
 Unknown hash: 404 with Horizon's body plus `extras` naming the RPC window
 searched, because RPC cannot tell "older than the window" from "never
 existed". Undecodable XDR: 503 `upstream_unavailable` (`reason: malformed`).
+
+## Roadmap week 04 status (2026-12-03, workstream 1): ledgers
+
+`GET /ledgers/{sequence}` and `GET /ledgers` from raw `getLedgers`
+(`_getLedgers`, request `{ startLedger, pagination: { limit } }` as captured).
+
+| Field | Source |
+| --- | --- |
+| `id`, `hash`, `sequence`, `closed_at` | `hash`, `sequence`, `ledgerCloseTime` |
+| `prev_hash`, `total_coins`, `fee_pool`, `base_fee_in_stroops`, `base_reserve_in_stroops`, `max_tx_set_size`, `protocol_version` | `headerXdr` (`LedgerHeaderHistoryEntry`); coins via `formatStroops` (bigint) |
+| `header_xdr` | the entry's `LedgerHeader`, re-encoded (Horizon serves the header, RPC the history entry) |
+| `successful_transaction_count`, `failed_transaction_count`, `operation_count` | `metadataXdr` results (fee-bump inner result decides success; operations of successful transactions) |
+| `tx_set_operation_count` | operations of every envelope in the generalized transaction set (classic and parallel Soroban phases) |
+
+Evidence: `horizon/ledger_anchor` equal byte for byte (25 successful, 2
+failed, 64 / 67 operations); `horizon/ledgers_page_asc` links equal. The
+header is checked against the ledger's sequence and hash before use.
+
+Coverage: below `oldestLedger` → 410 (checked against getHealth before the
+call for lists; on RPC refusal for a single ledger, so a data-lake-backed RPC
+that serves older ledgers still answers); above `latestLedger` → 404; a
+descending page stops at the window start and its `next` gives the 410.
+
+Cost: every record decodes the full `LedgerCloseMeta` (~700 KB per testnet
+ledger), about 30 ms; a 200-ledger page takes several seconds. Counts could
+be cached per ledger (immutable) later.

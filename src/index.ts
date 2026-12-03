@@ -11,6 +11,7 @@ export * from "./capabilities.js";
 export * from "./root.js";
 export * from "./metrics.js";
 export * from "./transactions.js";
+export * from "./ledgers.js";
 export type * from "./contracts.js";
 export * from "./amount.js";
 export * from "./asset.js";

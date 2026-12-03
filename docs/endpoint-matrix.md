@@ -78,7 +78,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Mapping | Header XDR → prev hash, coins, fee pool, base fee/reserve, max tx set size, protocol. Counts from `metadataXdr` (tx results) |
 | Known incompatibility | Deep history only on data-lake-backed providers; public SDF testnet RPC is bounded by `oldestLedger` |
 | Evidence | `horizon/ledger_anchor`, `horizon/ledgers_page_asc`, `rpc/getLedgers_anchor` |
-| Current code | Not implemented |
+| Status | `partial` (2026-12-03): `GET /ledgers/{sequence}` reproduces `horizon/ledger_anchor` byte for byte (all fields, links). `GET /ledgers` reproduces the `_links` of `horizon/ledgers_page_asc` and its first record; the other two records are synthetic (only one ledger captured). Paging token = TOID `(seq, 0, 0)`; desc reads ascending and reverses. Below the RPC window → 410 `before_history`; above the latest ledger → 404; malformed sequence → 404 (Horizon not captured); `Accept: text/event-stream` → 501. Each record decodes the ledger's `LedgerCloseMeta` (~700 KB on testnet, ~30 ms) for counts |
+| Current code | `src/ledgers.ts` |
 
 ### `GET /accounts/{id}`
 

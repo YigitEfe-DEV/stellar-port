@@ -8,6 +8,7 @@ import { badRequest, beforeHistory, notFound, PortError, problemOf, unsupportedE
 import { instrumentBackend, METRICS_CONTENT_TYPE, observeRequest } from "./metrics.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
+import { fetchLedger, fetchLedgerPage, parseLedgerSequence } from "./ledgers.js";
 import { rootResource } from "./root.js";
 import { transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
 import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
@@ -277,6 +278,26 @@ async function handle(
     const id = decodeURIComponent(accountMatch[1] as string);
     const account = await client.accounts().accountId(id);
     writeJson(response, 200, { _links: accountLinks(base, id), ...account });
+    return;
+  }
+
+  if (path === "/ledgers") {
+    const query = parsePageQuery(url.searchParams);
+    if (wantsEventStream(request)) {
+      throw unsupportedEndpoint("/ledgers (stream)", "ledger streaming is outside the Port compatibility profile");
+    }
+    const result = await fetchLedgerPage(client.backend, query, base);
+    writeJson(response, 200, page(base, path, query, result.records, result.cursors));
+    return;
+  }
+
+  const ledgerMatch = /^\/ledgers\/([^/]+)$/.exec(path);
+  if (ledgerMatch) {
+    const sequence = parseLedgerSequence(decodeURIComponent(ledgerMatch[1] as string));
+    if (sequence === undefined) {
+      throw notFound();
+    }
+    writeJson(response, 200, await fetchLedger(client.backend, sequence, base));
     return;
   }
 
