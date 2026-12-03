@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <title>Migration Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Stellar Port migration dashboard</h1>
+      <p class="muted">Renders parity, scan and readiness reports and live Port status. It shows what the files say; it does not run checks itself.</p>
+    </div>
+    <button id="theme" type="button" class="ghost" aria-label="Toggle colour theme">Theme: auto</button>
+  </header>
+
+  <section class="panel" aria-labelledby="src-h">
+    <h2 id="src-h">Sources</h2>
+    <div class="controls">
+      <label class="file">
+        <span>Open report files (JSON)</span>
+        <input id="files" type="file" accept="application/json,.json" multiple>
+      </label>
+      <button id="reload-data" type="button">Load <code>data/*.json</code></button>
+      <button id="live" type="button">Fetch live Port status</button>
+      <button id="clear" type="button" class="ghost">Clear</button>
+    </div>
+    <ul id="sources" class="sources" aria-live="polite"></ul>
+  </section>
+
+  <div id="sample-banner" class="banner sample" hidden role="note">
+    <strong>Sample data.</strong> At least one loaded file is marked <code>sample</code>. It was written by hand to show the layout and is not a real result.
+  </div>
+
+  <main id="reports"></main>
+
+  <template id="empty-tpl">
+    <section class="panel empty">
+      <h2>No reports loaded</h2>
+      <p>Open report files above, put them in <code>dashboard/data/</code> and click <em>Load</em>, or fetch live status when the dashboard server runs with <code>--port-url</code>.</p>
+    </section>
+  </template>
+</body>
+</html>

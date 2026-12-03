@@ -1,6 +1,7 @@
 # Stellar Port against the public Stellar testnet RPC.
 #   docker compose up --build
-# Port: http://127.0.0.1:3000  (published on loopback only)
+# Port:      http://127.0.0.1:3000  (published on loopback only)
+# Dashboard: http://127.0.0.1:8080  (reports from ./dashboard/data, live status from Port)
 # Override with env: STELLAR_RPC_URL, STELLAR_NETWORK_PASSPHRASE, PORT_PUBLIC_URL.
 # No secrets are needed or stored here. Port is read only.
 name: stellar-port
@@ -30,6 +31,26 @@ services:
       NODE_OPTIONS: ${NODE_OPTIONS:-}
     ports:
       - "127.0.0.1:3000:3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  dashboard:
+    image: stellar-port:local
+    depends_on: [port]
+    restart: unless-stopped
+    entrypoint: ["/sbin/tini", "--", "node", "scripts/serve-dashboard.mjs"]
+    command: ["--host", "0.0.0.0", "--port", "8080", "--data", "/app/dashboard/data", "--port-url", "http://port:3000"]
+    volumes:
+      # Put parity/scan/readiness JSON reports here. Empty by default.
+      - ./dashboard/data:/app/dashboard/data:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

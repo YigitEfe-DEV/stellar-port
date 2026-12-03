@@ -1,0 +1,12 @@
+{
+  "schema": "stellar-port/readiness@1",
+  "sample": true,
+  "_note": "SAMPLE written by hand to show the dashboard layout. Not a real readiness report.",
+  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "verdict": "blocked",
+  "checks": [
+    { "id": "sample.no-unsupported-calls", "status": "fail", "detail": "SAMPLE: one unsupported call remains." },
+    { "id": "sample.history-window", "status": "unknown", "detail": "SAMPLE: history needs were not measured." },
+    { "id": "sample.payments-parity", "status": "pass", "detail": "SAMPLE: no payment mismatches in this invented run." }
+  ]
+}

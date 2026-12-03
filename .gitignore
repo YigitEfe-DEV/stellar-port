@@ -11,3 +11,6 @@ coverage/
 .vscode/
 !.vscode/extensions.json
 .claude/settings.local.json
+
+# Local migration reports for the dashboard; never commit real results by accident.
+dashboard/data/*.json
