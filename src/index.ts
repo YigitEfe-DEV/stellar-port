@@ -19,6 +19,7 @@ export * from "./toid.js";
 export * from "./horizon.js";
 export * from "./payments.js";
 export * from "./sse.js";
+export * from "./shutdown.js";
 export * from "./errors.js";
 export * from "./query.js";
 export * from "./hal.js";

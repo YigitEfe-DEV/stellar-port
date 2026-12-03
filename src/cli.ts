@@ -10,6 +10,7 @@ import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
 import { createPrometheusMetrics } from "./observability/index.js";
 import { sseStreamsOf } from "./sse.js";
+import { exitOnSignals } from "./shutdown.js";
 import { startupNetworkCheck } from "./capabilities.js";
 import { registerMigrationCommands } from "./migration/cli.js";
 
@@ -31,6 +32,7 @@ program
   .option("--no-metrics", "do not collect metrics or serve GET /metrics")
   .option("--sse-heartbeat <s>", "seconds between two keepalive comments on an event stream (0: none)", parseNumber, 15)
   .option("--max-streams <n>", "event streams open at once in this process; more answer 503 (0: no limit)", parseNumber, 1000)
+  .option("--shutdown-timeout <s>", "on SIGTERM/SIGINT, seconds to wait for in-flight requests before closing them", parseNumber, 10)
   .option(
     "--trustline-asset <CODE:ISSUER...>",
     "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
@@ -64,12 +66,14 @@ program
       metrics: boolean;
       sseHeartbeat: number;
       maxStreams: number;
+      shutdownTimeout: number;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
       }
       if (!Number.isInteger(options.rpcTimeout) || options.rpcTimeout < 0) throw new Error("--rpc-timeout must be a whole number of milliseconds");
       if (!Number.isFinite(options.sseHeartbeat) || options.sseHeartbeat < 0) throw new Error("--sse-heartbeat must be a number of seconds >= 0");
+      if (!Number.isFinite(options.shutdownTimeout) || options.shutdownTimeout < 0) throw new Error("--shutdown-timeout must be a number of seconds >= 0");
       if (!Number.isInteger(options.maxStreams) || options.maxStreams < 0) throw new Error("--max-streams must be a whole number >= 0");
       if (!Number.isInteger(options.rpcRetries) || options.rpcRetries < 0 || options.rpcRetries > 10) throw new Error("--rpc-retries must be 0..10");
       // The SDK timeout bounds the socket; callUpstream's timeout bounds the wait (same value).
@@ -120,6 +124,7 @@ program
         http.listen(options.port, options.host, () => {
           process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
         });
+        exitOnSignals(http, { timeoutMs: Math.round(options.shutdownTimeout * 1000) });
       });
     },
   );
