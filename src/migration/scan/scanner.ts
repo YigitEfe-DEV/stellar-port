@@ -25,7 +25,7 @@ export interface ScanOptions {
 export function scanSource(file: string, source: string): ScanFinding[] {
   const findings: ScanFinding[] = [];
   const claimed: Array<[number, number]> = [];
-  const lineOf = lineIndex(source);
+  const { lineOf, columnOf } = lineIndex(source);
   const inClaimed = (start: number) => claimed.some(([s, e]) => start >= s && start < e);
 
   for (const rule of RULES) {
@@ -37,10 +37,12 @@ export function scanSource(file: string, source: string): ScanFinding[] {
       findings.push({
         file,
         line: lineOf(start),
+        column: columnOf(start),
         usage: rule.usage,
         endpoint,
         support: endpoint ? ENDPOINT_SUPPORT[endpoint]?.support ?? "unknown" : rule.support ?? "unknown",
         rpcNative: endpoint ? RPC_NATIVE[endpoint] ?? null : rule.rpcNative ?? null,
+        matrix: endpoint ? ENDPOINT_SUPPORT[endpoint]?.matrix ?? null : null,
       });
     }
   }
@@ -49,10 +51,12 @@ export function scanSource(file: string, source: string): ScanFinding[] {
     findings.push({
       file,
       line: lineOf(match.index ?? 0),
+      column: columnOf(match.index ?? 0),
       usage: "fetch(horizon)",
       endpoint,
       support: endpoint ? ENDPOINT_SUPPORT[endpoint]?.support ?? "unknown" : "unknown",
       rpcNative: endpoint ? RPC_NATIVE[endpoint] ?? null : null,
+      matrix: endpoint ? ENDPOINT_SUPPORT[endpoint]?.matrix ?? null : null,
     });
   }
   return findings.sort(byFinding);
@@ -87,10 +91,11 @@ function listSources(root: string): string[] {
   return out;
 }
 
-function lineIndex(source: string): (offset: number) => number {
+/** 1-based line and column (UTF-16 code units) of a source offset. */
+function lineIndex(source: string): { lineOf: (offset: number) => number; columnOf: (offset: number) => number } {
   const starts = [0];
   for (let i = 0; i < source.length; i++) if (source[i] === "\n") starts.push(i + 1);
-  return (offset) => {
+  const lineOf = (offset: number) => {
     let lo = 0;
     let hi = starts.length - 1;
     while (lo < hi) {
@@ -100,10 +105,11 @@ function lineIndex(source: string): (offset: number) => number {
     }
     return lo + 1;
   };
+  return { lineOf, columnOf: (offset) => offset - (starts[lineOf(offset) - 1] as number) + 1 };
 }
 
 function byFinding(a: ScanFinding, b: ScanFinding): number {
-  return cmp(a.file, b.file) || a.line - b.line || cmp(a.usage, b.usage) || cmp(a.endpoint ?? "", b.endpoint ?? "");
+  return cmp(a.file, b.file) || a.line - b.line || cmp(a.usage, b.usage) || cmp(a.endpoint ?? "", b.endpoint ?? "") || (a.column ?? 0) - (b.column ?? 0);
 }
 
 function cmp(a: string, b: string): number {

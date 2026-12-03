@@ -53,6 +53,12 @@ shape). `test/migration/parity-boundary.test.ts` enforces this.
 `fee_*`/`max_fee`, sequences, `successful`, `balances[]` entries, any field
 ending `_hash`/`_account`, any strkey value, and every missing or extra record.
 
+**Report extensions (optional, after v1).** `cases[]` lists every compared
+case as `{endpoint, request, outcome, reason?}` (sorted; `reason` on unknown
+cases). `truncatedMismatches` and `truncatedCases` count the details an
+in-memory cap dropped (Shadow Mode: 10 000 each); totals stay exact. Readers
+must treat an absent field as "not reported", not as zero.
+
 **Unknown is not success.** A case is `unknown` when a side is missing, a body
 is not JSON, the reference answered 5xx, the candidate declares it cannot
 answer (501, `unsupported_endpoint`, `not_implemented`, `before_history`) or
@@ -99,7 +105,8 @@ Walks a JS/TS tree (skips `node_modules`, `dist`, `build`, `coverage`, `.git`,
 `.trades()`, paths, order book, fee stats, `.stream(`, `.submitTransaction(`
 and literal Horizon URLs. Each finding gets the endpoint, Port support from a
 typed copy of [endpoint-matrix.md](endpoint-matrix.md) (`ENDPOINT_SUPPORT`,
-update both together) and the RPC-native replacement. Textual: it can
+update both together), its matrix row (`matrix`), the 1-based `column` and the
+RPC-native replacement. Textual: it can
 over-report unrelated `.payments()` calls and miss dynamic ones.
 
 ## Exit Readiness (`src/migration/readiness/`)

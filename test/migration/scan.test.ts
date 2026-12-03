@@ -44,6 +44,18 @@ describe("dependency scanner", () => {
     ]);
   });
 
+  it("reports the 1-based column and the endpoint-matrix row of each finding", () => {
+    const findings = scanSource("app.ts", APP);
+    const load = findings.find((f) => f.usage === ".loadAccount(")!;
+    expect([load.line, load.column, load.matrix]).toEqual([5, 31, "P1 GET /accounts/{id}"]);
+    const server = findings.find((f) => f.usage === "Horizon.Server")!;
+    expect([server.line, server.column, server.matrix]).toEqual([2, 20, null]);
+    const url = findings.find((f) => f.usage === "fetch(horizon)" && f.line === 15)!;
+    expect([url.column, url.matrix]).toEqual([28, "P1 GET /accounts/{id}"]);
+    const page = findings.find((f) => f.usage === ".payments()" && f.line === 11)!;
+    expect(page.column).toBe(9);
+  });
+
   it("walks a tree, skips node_modules and dist, and is deterministic", () => {
     mkdirSync(join(root, "src", "lib"), { recursive: true });
     mkdirSync(join(root, "node_modules", "x"), { recursive: true });

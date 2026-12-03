@@ -119,6 +119,16 @@ describe("shadow mode", () => {
     expect(shadow.report({ network: "testnet", clock }).totals).toMatchObject({ unknown: 1, mismatched: 0 });
   });
 
+  it("lists each mirrored case with the unknown reason in the report", async () => {
+    const primary = await upstream(json(record));
+    const { shadow, url } = await proxy({ primary: primary.url, candidate: "http://127.0.0.1:1" });
+    await (await fetch(url + "/payments?limit=1")).json();
+    await shadow.drain();
+    const report = shadow.report({ network: "testnet", clock });
+    expect(report.cases).toEqual([{ endpoint: "/payments", request: "/payments?limit=1", outcome: "unknown", reason: "candidate error: TypeError" }]);
+    expect(report.truncatedMismatches).toBe(0);
+  });
+
   it("answers 502 once when the primary is down, without mirroring", async () => {
     const candidate = await upstream(json(record));
     const { shadow, url } = await proxy({ primary: "http://127.0.0.1:1", candidate: candidate.url });
