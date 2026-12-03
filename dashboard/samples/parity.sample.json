@@ -1,0 +1,30 @@
+{
+  "schema": "stellar-port/parity@1",
+  "sample": true,
+  "_note": "SAMPLE written by hand to show the dashboard layout. Not a real parity run; every value below is invented.",
+  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "network": "SAMPLE (Test SDF Network ; September 2015)",
+  "reference": "sample-fixture-set",
+  "candidate": "sample-port-build",
+  "totals": { "compared": 10, "equivalent": 6, "unknown": 2, "mismatched": 2, "financialMismatches": 1 },
+  "mismatches": [
+    {
+      "category": "field_mismatch",
+      "endpoint": "/accounts/{id}",
+      "request": "/accounts/GSAMPLE",
+      "pointer": "/last_modified_time",
+      "expected": "sample-a",
+      "actual": "sample-b",
+      "financial": false
+    },
+    {
+      "category": "incorrect_amount",
+      "endpoint": "/accounts/{id}/payments",
+      "request": "/accounts/GSAMPLE/payments?limit=2",
+      "pointer": "/_embedded/records/1/amount",
+      "expected": "1.0000000",
+      "actual": "0.1000000",
+      "financial": true
+    }
+  ]
+}

@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   typescript:
     name: TypeScript
@@ -19,5 +26,28 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
       - run: npm test
+
+  audit:
+    name: Dependency audit (production)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      # Only runtime dependencies; fails on high or critical advisories.
+      - run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    name: Docker image (build only, no push)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build --pull -t stellar-port:ci .
+      # Offline smoke test: the entrypoint starts and the CLI answers.
+      - run: docker run --rm stellar-port:ci --version
+      - run: docker run --rm --entrypoint node stellar-port:ci scripts/serve-dashboard.mjs --help
+      - run: docker run --rm --entrypoint id stellar-port:ci -u | grep -qx 1000
