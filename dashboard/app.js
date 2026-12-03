@@ -1,14 +1,18 @@
 // Migration dashboard UI. Dependency free; every value from a report is
 // inserted with textContent, never as HTML.
 import {
+  caseSummary,
   checkSummary,
+  findingLocation,
   isSample,
   parsePrometheus,
   scanSummary,
+  sortCases,
   sortChecks,
   sortFindings,
   sortMismatches,
   sumBy,
+  truncatedCount,
   validateReport,
 } from "./lib.js";
 
@@ -73,7 +77,11 @@ function renderParity(entry) {
   );
   section.append(notes(entry.warnings, "warnings"));
   const sorted = sortMismatches(d.mismatches);
-  section.append(el("h3", { text: `Mismatches (${sorted.length}), financial first` }));
+  const droppedMismatches = truncatedCount(d, "truncatedMismatches");
+  section.append(el("h3", { text: `Mismatches (${sorted.length}${droppedMismatches > 0 ? ` listed, ${droppedMismatches} more not kept` : ""}), financial first` }));
+  if (droppedMismatches > 0) {
+    section.append(notes([`${droppedMismatches} mismatch records were dropped by the producer's cap. Totals above are exact; the table is not complete.`], "warnings"));
+  }
   if (sorted.length === 0) {
     section.append(el("p", { className: "muted", text: "No mismatch records in this report." }));
   } else {
@@ -96,7 +104,38 @@ function renderParity(entry) {
       ),
     );
   }
+  if (Array.isArray(d.cases)) section.append(...renderCases(d));
   return section;
+}
+
+/** Per-case outcomes (optional `cases`, added after parity@1 v1). */
+function renderCases(d) {
+  const out = [];
+  const cases = sortCases(d.cases);
+  const s = caseSummary(cases);
+  const dropped = truncatedCount(d, "truncatedCases");
+  out.push(el("h3", { text: `Cases (${cases.length}${dropped > 0 ? ` listed, ${dropped} more not kept` : ""}): ${s.mismatched} mismatched, ${s.unknown} unknown, ${s.equivalent} equivalent` }));
+  if (cases.length === 0) {
+    out.push(el("p", { className: "muted", text: "No case records in this report." }));
+    return out;
+  }
+  const tone = { mismatched: "bad", unknown: "unknown", equivalent: "good" };
+  out.push(
+    table(
+      ["Outcome", "Endpoint", "Request", "Reason"],
+      cases.map((c) =>
+        el(
+          "tr",
+          {},
+          el("td", {}, badge(c.outcome, tone[c.outcome] ?? "unknown")),
+          el("td", {}, el("code", { text: c.endpoint })),
+          el("td", {}, el("code", { text: c.request })),
+          el("td", {}, c.reason ? el("span", { text: c.reason }) : el("span", { className: "muted", text: "-" })),
+        ),
+      ),
+    ),
+  );
+  return out;
 }
 
 function renderScan(entry) {
@@ -128,7 +167,7 @@ function renderScan(entry) {
             "tr",
             {},
             el("td", {}, badge(f.support, tone[f.support] ?? "unknown")),
-            el("td", {}, el("code", { text: `${f.file}:${f.line}` })),
+            el("td", {}, el("code", { text: findingLocation(f) })),
             el("td", {}, el("code", { text: f.usage })),
             el("td", {}, f.endpoint ? el("code", { text: f.endpoint }) : el("span", { className: "muted", text: "unknown" })),
             el("td", {}, f.rpcNative ? el("code", { text: f.rpcNative }) : el("span", { className: "muted", text: "none" })),
@@ -197,12 +236,13 @@ function renderMetrics(entry) {
     return section;
   }
   const total = requests.reduce((n, r) => n + r.value, 0);
+  const streams = samples.find((x) => x.name === "stellar_port_sse_open_streams");
   const errors5xx = requests.filter((r) => r.labels.code.startsWith("5")).reduce((n, r) => n + r.value, 0);
   const upTotal = upstream.reduce((n, r) => n + r.value, 0);
   const upBad = upstream.filter((r) => r.labels.outcome !== "ok").reduce((n, r) => n + r.value, 0);
   section.append(
     el("p", { className: "meta", text: "Counters since the Port process started; not rates." }),
-    el("div", { className: "cards" }, card("requests", total), card("5xx responses", errors5xx, errors5xx > 0 ? "bad" : ""), card("RPC calls", upTotal), card("RPC errors + timeouts", upBad, upBad > 0 ? "bad" : "")),
+    el("div", { className: "cards" }, card("requests", total), card("5xx responses", errors5xx, errors5xx > 0 ? "bad" : ""), card("RPC calls", upTotal), card("RPC errors + timeouts", upBad, upBad > 0 ? "bad" : ""), streams ? card("open event streams", streams.value) : null),
   );
   if (requests.length > 0) {
     section.append(el("h3", { text: "Requests by route and status" }));

@@ -20,6 +20,7 @@ const MISMATCH_CATEGORIES = [
   "error_mismatch",
   "pagination_mismatch",
 ];
+const CASE_ORDER = ["mismatched", "unknown", "equivalent"];
 const SUPPORT_ORDER = ["unsupported", "unknown", "partial", "planned", "supported"];
 const CHECK_ORDER = ["fail", "unknown", "pass"];
 
@@ -71,6 +72,30 @@ export function validateReport(doc) {
         need(typeof m.financial === "boolean", `mismatches[${i}].financial must be a boolean`);
       });
     }
+    // Optional fields added after v1 (Person 2): absent is fine, wrong type is not.
+    for (const f of ["truncatedMismatches", "truncatedCases"]) {
+      if (doc[f] !== undefined) need(isCount(doc[f]), `${f} must be a non-negative integer when present`);
+    }
+    if (doc.cases !== undefined) {
+      need(Array.isArray(doc.cases), "cases must be an array when present");
+      if (Array.isArray(doc.cases)) {
+        doc.cases.forEach((c, i) => {
+          if (!isObject(c)) return errors.push(`cases[${i}] must be an object`);
+          for (const f of ["endpoint", "request"]) need(isString(c[f]), `cases[${i}].${f} must be a string`);
+          need(CASE_ORDER.includes(c.outcome), `cases[${i}].outcome must be equivalent, mismatched or unknown`);
+          if (c.reason !== undefined) need(isString(c.reason), `cases[${i}].reason must be a string when present`);
+        });
+        const t = doc.totals;
+        const dropped = isCount(doc.truncatedCases) ? doc.truncatedCases : 0;
+        if (isObject(t) && dropped === 0 && doc.cases.every(isObject)) {
+          const c = countBy(doc.cases, "outcome", CASE_ORDER);
+          if (isCount(t.compared)) warn(doc.cases.length === t.compared, `${doc.cases.length} cases listed but totals.compared is ${t.compared}`);
+          for (const outcome of CASE_ORDER) {
+            if (isCount(t[outcome])) warn(c[outcome] === t[outcome], `${c[outcome]} ${outcome} cases listed but totals.${outcome} is ${t[outcome]}`);
+          }
+        }
+      }
+    }
   } else if (kind === "scan") {
     for (const f of ["generatedAt", "root"]) need(isString(doc[f]), `${f} must be a string`);
     need(isCount(doc.filesScanned), "filesScanned must be a non-negative integer");
@@ -82,6 +107,7 @@ export function validateReport(doc) {
         need(Number.isInteger(f.line), `findings[${i}].line must be an integer`);
         need(isString(f.usage), `findings[${i}].usage must be a string`);
         need(SUPPORT_ORDER.includes(f.support), `findings[${i}].support is not a known value`);
+        if (f.column !== undefined) need(Number.isInteger(f.column) && f.column >= 1, `findings[${i}].column must be a positive integer when present`);
       });
     }
   } else if (kind === "readiness") {
@@ -129,8 +155,34 @@ export function sortMismatches(list) {
 /** Unsupported first, unknown next (never merged with supported). */
 export function sortFindings(list) {
   return [...list].sort(
-    (a, b) => rank(SUPPORT_ORDER, a.support) - rank(SUPPORT_ORDER, b.support) || String(a.file).localeCompare(String(b.file)) || a.line - b.line,
+    (a, b) =>
+      rank(SUPPORT_ORDER, a.support) - rank(SUPPORT_ORDER, b.support) ||
+      String(a.file).localeCompare(String(b.file)) ||
+      a.line - b.line ||
+      (a.column ?? 0) - (b.column ?? 0),
   );
+}
+
+/** Mismatched first, then unknown (never merged with equivalent), then endpoint. */
+export function sortCases(list) {
+  return [...list].sort(
+    (a, b) => rank(CASE_ORDER, a.outcome) - rank(CASE_ORDER, b.outcome) || String(a.endpoint).localeCompare(String(b.endpoint)) || String(a.request).localeCompare(String(b.request)),
+  );
+}
+
+export function caseSummary(cases) {
+  return countBy(cases, "outcome", CASE_ORDER);
+}
+
+/** `file:line`, or `file:line:column` when the finding has a column. */
+export function findingLocation(f) {
+  const base = `${f.file}:${f.line}`;
+  return Number.isInteger(f.column) && f.column >= 1 ? `${base}:${f.column}` : base;
+}
+
+/** Mismatch records a report did not keep (cap); 0 when absent. */
+export function truncatedCount(doc, field) {
+  return isObject(doc) && isCount(doc[field]) ? doc[field] : 0;
 }
 
 export function countBy(list, key, values) {

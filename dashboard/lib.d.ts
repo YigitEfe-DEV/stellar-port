@@ -7,7 +7,11 @@ export declare function validateReport(doc: unknown): {
 };
 export declare function isSample(doc: unknown, fileName?: string): boolean;
 export declare function sortMismatches<T extends { financial: boolean; category: string; endpoint: string; request: string }>(list: readonly T[]): T[];
-export declare function sortFindings<T extends { support: string; file: string; line: number }>(list: readonly T[]): T[];
+export declare function sortFindings<T extends { support: string; file: string; line: number; column?: number }>(list: readonly T[]): T[];
+export declare function sortCases<T extends { outcome: string; endpoint: string; request: string }>(list: readonly T[]): T[];
+export declare function caseSummary(cases: readonly unknown[]): Record<string, number>;
+export declare function findingLocation(finding: { file: string; line: number; column?: number }): string;
+export declare function truncatedCount(doc: unknown, field: "truncatedMismatches" | "truncatedCases"): number;
 export declare function sortChecks<T extends { status: string; id: string }>(list: readonly T[]): T[];
 export declare function countBy(list: readonly unknown[], key: string, values: readonly string[]): Record<string, number>;
 export declare function scanSummary(findings: readonly unknown[]): Record<string, number>;
