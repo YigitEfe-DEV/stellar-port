@@ -5,7 +5,7 @@ import { Networks } from "@stellar/stellar-sdk";
 import { createPrometheusMetrics } from "../src/observability/index.js";
 import { createPortServer, PortClient, type PortOptions } from "../src/server.js";
 import { SSE_HEARTBEAT_FRAME, SseStreams, sseStreamsOf } from "../src/sse.js";
-import { FakeRpc } from "./support/fake-rpc.js";
+import { FakeRpc, keypair } from "./support/fake-rpc.js";
 
 /**
  * Operational behaviour of the payment event stream: headers, heartbeat,
@@ -20,8 +20,8 @@ afterEach(async () => {
   while (cleanups.length > 0) await cleanups.pop()?.();
 });
 
-async function serve(options: Partial<PortOptions> = {}): Promise<{ url: string; server: Server }> {
-  const client = new PortClient(new FakeRpc(1_000, 2_000), { networkPassphrase: Networks.TESTNET });
+async function serve(options: Partial<PortOptions> = {}, rpc = new FakeRpc(1_000, 2_000)): Promise<{ url: string; server: Server }> {
+  const client = new PortClient(rpc, { networkPassphrase: Networks.TESTNET });
   const server = createPortServer(client, { publicBaseUrl: "https://port.example.com", ...options });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => {
@@ -229,5 +229,32 @@ describe("request error log", () => {
     // 4xx answers are the client's problem and are not logged.
     expect((await fetch(url + "/nowhere")).status).toBe(404);
     expect(lines).toHaveLength(1);
+  });
+});
+
+describe("payment frames", () => {
+  it("carry the same _links as the REST record, built from publicBaseUrl", async () => {
+    const rpc = new FakeRpc(1_000, 2_000);
+    const A = keypair(1).publicKey();
+    const B = keypair(2).publicKey();
+    rpc.addPaymentTransaction(1_010, 1, [{ from: A, to: B, stroops: 10_000_000n }]);
+    rpc.addPaymentTransaction(1_020, 1, [{ from: A, to: B, stroops: 20_000_000n }]);
+    const { url } = await serve({ publicBaseUrl: "https://port.example.com/horizon/" }, rpc);
+    const rest = (await (await fetch(url + "/payments?order=asc&limit=2")).json()) as { _embedded: { records: Array<Record<string, any>> } };
+    const [first, second] = rest._embedded.records;
+    expect(second?._links.self.href).toBe("https://port.example.com/horizon/operations/" + second?.id);
+
+    const stream = await new Promise<IncomingMessage>((resolve) =>
+      httpGet(url + "/payments?cursor=" + first?.paging_token, { headers: { accept: "text/event-stream" } }, resolve),
+    );
+    cleanups.push(() => void stream.destroy());
+    stream.setEncoding("utf8");
+    let received = "";
+    stream.on("data", (chunk: string) => (received += chunk));
+    await until(() => received.includes("\n\n"), 5_000);
+    const frame = received.split("\n\n")[0] as string;
+    expect(frame.startsWith("id: " + second?.paging_token + "\nevent: payment\n")).toBe(true);
+    const data = JSON.parse(frame.split("\n").find((line) => line.startsWith("data: "))!.slice(6));
+    expect(data).toEqual(second);
   });
 });

@@ -284,7 +284,7 @@ async function handle(
     const query = parsePageQuery(url.searchParams);
     rejectUnsupportedPaymentParams(url.searchParams);
     if (wantsEventStream(request)) {
-      await streamPayments(client, options, streams, response, query, account);
+      await streamPayments(client, options, streams, base, response, query, account);
       return;
     }
     const result = await client.payments().page(query, account);
@@ -358,6 +358,7 @@ async function streamPayments(
   client: PortClient,
   options: PortOptions,
   streams: SseStreams,
+  base: string,
   response: ServerResponse,
   query: PageQuery,
   account: string | undefined,
@@ -395,7 +396,7 @@ async function streamPayments(
     for await (const payment of stream) {
       // Ended by a graceful shutdown or by the client: stop writing.
       if (response.writableEnded) break;
-      response.write(formatPaymentFrame(payment));
+      response.write(formatPaymentFrame(payment, base));
     }
   } catch (error) {
     // D17: the stream ends with the problem instead of retrying forever

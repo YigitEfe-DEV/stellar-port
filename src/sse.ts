@@ -1,5 +1,6 @@
 import type { Server, ServerResponse } from "node:http";
 import { PortError, type Problem } from "./errors.js";
+import { withPaymentLinks } from "./hal.js";
 import type { HorizonPayment } from "./horizon.js";
 import { resolvePayments, transferFilters } from "./payments.js";
 import { classifyUpstreamError, UpstreamError, type RpcBackend } from "./rpc.js";
@@ -23,9 +24,13 @@ export function formatSseFrame(event: string, data: unknown, id?: string): strin
   return frame.join("\n") + "\n\n";
 }
 
-/** Format a payment the way the Horizon stream does. */
-export function formatPaymentFrame(payment: HorizonPayment): string {
-  return formatSseFrame("payment", payment, payment.paging_token);
+/**
+ * Format a payment the way the Horizon stream does. With `baseUrl` (the
+ * normalised public base URL) the record carries the same `_links` as the
+ * REST record, as Horizon's stream events do.
+ */
+export function formatPaymentFrame(payment: HorizonPayment, baseUrl?: string): string {
+  return formatSseFrame("payment", baseUrl === undefined ? payment : withPaymentLinks(baseUrl, payment), payment.paging_token);
 }
 
 /**
