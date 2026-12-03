@@ -32,10 +32,10 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | RPC methods | `getNetwork` (passphrase, protocol), `getVersionInfo` (version, core version, protocol), `getHealth` (latest/oldest ledger, retention), `getLatestLedger` |
 | Horizon fields | `horizon_version`, `core_version`, `ingest_latest_ledger`, `history_latest_ledger`, `history_latest_ledger_closed_at`, `history_elder_ledger`, `core_latest_ledger`, `network_passphrase`, `current_protocol_version`, `supported_protocol_version`, `core_supported_protocol_version`, `_links` |
 | Mapping | `history_elder_ledger` = RPC `oldestLedger` (not Horizon's 128); `horizon_version` = `port-<semver>`; add `port_capabilities` extension object |
-| Known incompatibility | Elder ledger differs from Horizon by design; clients that assume full history must read it |
+| Known incompatibility | Elder ledger differs from Horizon by design; clients that assume full history must read it. No `friendbot` link |
 | Errors | RPC down → 503 `upstream_unavailable` |
 | Evidence | `horizon/root`, `rpc/getNetwork`, `rpc/getVersionInfo`, `rpc/getHealth` |
-| Status | `partial` (2026-12-02): every Horizon root field except `core_supported_protocol_version` (listed in `port_capabilities.unavailable_fields`); ledger, time, passphrase and protocol values equal `horizon/root` except `history_elder_ledger` (by design). `_links` only for served routes plus `port_capabilities`. Test `capabilities.test.ts` |
+| Status | `partial` (2026-12-02): every Horizon root field except `core_supported_protocol_version` (listed in `port_capabilities.unavailable_fields`); ledger, time, passphrase and protocol values equal `horizon/root` except `history_elder_ledger` (by design). `_links` (2026-12-03): Horizon's full set in Horizon's order from `publicBaseUrl` (`horizon/root`, `horizon/root_latest`), out-of-profile targets answer 501; `friendbot` omitted (Horizon writes it only when configured; Port has no friendbot setting); plus `port_capabilities`. `history_latest_ledger_closed_at` from `getHealth.latestLedgerCloseTime`, format verified against the same ledger (`rpc/getLedgers_root_latest`). Tests `capabilities.test.ts`, `root-links.test.ts` |
 | Extension | `GET /port/capabilities`: `CapabilityManifest` (`src/contracts.ts`) from getNetwork/getVersionInfo/getHealth/getLatestLedger |
 | Current code | D12 fixed |
 

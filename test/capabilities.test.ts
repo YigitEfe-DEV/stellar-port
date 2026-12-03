@@ -110,7 +110,8 @@ describe("GET / and GET /port/capabilities", () => {
     });
     expect(port_capabilities).toEqual({ network_matches_config: true, unavailable_fields: ["core_supported_protocol_version"] });
     expect(_links.self).toEqual({ href: "https://port.example.com/" });
-    expect(_links.payments).toEqual({ href: "https://port.example.com/payments{?cursor,limit,order}", templated: true });
+    // Horizon's template (horizon/root.json); the full set is in root-links.test.ts.
+    expect(_links.payments).toEqual({ href: "https://port.example.com/payments{?cursor,limit,order,include_failed}", templated: true });
   });
 
   it("uses the node's real passphrase, not the configured one", async () => {

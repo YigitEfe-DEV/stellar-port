@@ -403,3 +403,19 @@ wanted record, at least 8, doubling to 256) instead of fixed 64-event chunks.
 ADR-001 rule 5 note: Horizon itself lists SAC movements of contract calls as
 `invoke_host_function` payments, so they are classic Horizon semantics; the
 extended feed stays for movements Horizon does not list (SEP-41 tokens).
+
+## Root `_links` (2026-12-03, workstream 1)
+
+`GET /` now carries Horizon's whole root `_links` set (23 links, Horizon's
+order and templates, `include_failed` in `payments`/`operations` included),
+every href from `publicBaseUrl`, plus `port_capabilities`. Out-of-profile
+targets answer 501 `unsupported_endpoint`, as before. `friendbot` is omitted:
+it points at a separate service and Horizon writes it only when configured.
+`history_latest_ledger_closed_at` was already derived (getHealth
+`latestLedgerCloseTime`); the 2026-12-03 set pins the format on one ledger
+(Horizon root 6053028 `2026-12-03T09:06:27Z` = RPC getLedgers close time
+`1796288787`). Evidence: `root-links.test.ts` against `horizon/root` (12-01)
+and `horizon/root_latest` (12-03). Golden corpus `root` stays `mismatched`
+(non-financial: `friendbot`, `port_capabilities`, and the field skews listed
+in that test); its comment "root _links not produced yet" is stale (Person 2
+file, outcome unchanged so not edited).

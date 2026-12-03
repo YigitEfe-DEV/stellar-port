@@ -12,14 +12,37 @@ export function closeTimeOf(unixSeconds: string): string {
   return new Date(Number(unixSeconds) * 1000).toISOString().replace(".000Z", "Z");
 }
 
-/** The root links of the routes Port serves. Out-of-profile Horizon routes are not advertised. */
+/**
+ * Horizon's root `_links`, in Horizon's order (horizon/root.json, 2026-12-01
+ * and 2026-12-03), every href from `publicBaseUrl`. Routes outside the Port
+ * profile are advertised as Horizon does; they answer 501
+ * `unsupported_endpoint`. `friendbot` is omitted: Horizon only writes it when
+ * a friendbot URL is configured (testnet), and Port has no such setting.
+ * `port_capabilities` is Port's extension.
+ */
 export function rootLinks(base: string): Record<string, Link> {
   return {
     account: { href: `${base}/accounts/{account_id}`, templated: true },
+    accounts: { href: `${base}/accounts{?signer,sponsor,asset,liquidity_pool,cursor,limit,order}`, templated: true },
+    account_transactions: { href: `${base}/accounts/{account_id}/transactions{?cursor,limit,order}`, templated: true },
+    claimable_balances: { href: `${base}/claimable_balances{?asset,sponsor,claimant,cursor,limit,order}`, templated: true },
+    assets: { href: `${base}/assets{?asset_code,asset_issuer,cursor,limit,order}`, templated: true },
+    effects: { href: `${base}/effects{?cursor,limit,order}`, templated: true },
+    fee_stats: { href: `${base}/fee_stats` },
     ledger: { href: `${base}/ledgers/{sequence}`, templated: true },
     ledgers: { href: `${base}/ledgers{?cursor,limit,order}`, templated: true },
-    payments: { href: `${base}/payments{?cursor,limit,order}`, templated: true },
+    liquidity_pools: { href: `${base}/liquidity_pools{?reserves,account,cursor,limit,order}`, templated: true },
+    offer: { href: `${base}/offers/{offer_id}`, templated: true },
+    offers: { href: `${base}/offers{?selling,buying,seller,sponsor,cursor,limit,order}`, templated: true },
+    operation: { href: `${base}/operations/{id}`, templated: true },
+    operations: { href: `${base}/operations{?cursor,limit,order,include_failed}`, templated: true },
+    order_book: { href: `${base}/order_book{?selling_asset_type,selling_asset_code,selling_asset_issuer,buying_asset_type,buying_asset_code,buying_asset_issuer,limit}`, templated: true },
+    payments: { href: `${base}/payments{?cursor,limit,order,include_failed}`, templated: true },
     self: { href: `${base}/` },
+    strict_receive_paths: { href: `${base}/paths/strict-receive{?source_assets,source_account,destination_account,destination_asset_type,destination_asset_issuer,destination_asset_code,destination_amount}`, templated: true },
+    strict_send_paths: { href: `${base}/paths/strict-send{?destination_account,destination_assets,source_asset_type,source_asset_issuer,source_asset_code,source_amount}`, templated: true },
+    trade_aggregations: { href: `${base}/trade_aggregations?base_asset_type={base_asset_type}&base_asset_code={base_asset_code}&base_asset_issuer={base_asset_issuer}&counter_asset_type={counter_asset_type}&counter_asset_code={counter_asset_code}&counter_asset_issuer={counter_asset_issuer}`, templated: true },
+    trades: { href: `${base}/trades?base_asset_type={base_asset_type}&base_asset_code={base_asset_code}&base_asset_issuer={base_asset_issuer}&counter_asset_type={counter_asset_type}&counter_asset_code={counter_asset_code}&counter_asset_issuer={counter_asset_issuer}`, templated: true },
     transaction: { href: `${base}/transactions/{hash}`, templated: true },
     transactions: { href: `${base}/transactions{?cursor,limit,order}`, templated: true },
     port_capabilities: { href: `${base}/port/capabilities` },
