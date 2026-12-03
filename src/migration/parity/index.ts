@@ -6,4 +6,5 @@
 export * from "./compare.js";
 export * from "./report.js";
 export * from "./capture.js";
+export * from "./corpus.js";
 export { isAmountField, isFinancialField, stroopsOf, AMOUNT_FIELDS } from "./fields.js";
