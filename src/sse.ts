@@ -1,6 +1,7 @@
+import type { Problem } from "./errors.js";
 import type { HorizonPayment } from "./horizon.js";
 import { resolvePayments, transferFilters } from "./payments.js";
-import type { RpcBackend } from "./rpc.js";
+import { classifyUpstreamError, UpstreamError, type RpcBackend } from "./rpc.js";
 
 /**
  * Server sent events, in the format the Horizon payment stream uses.
@@ -26,6 +27,16 @@ export function formatPaymentFrame(payment: HorizonPayment): string {
   return formatSseFrame("payment", payment, payment.paging_token);
 }
 
+/**
+ * The last frame of a stream that failed: `event: error` with the problem
+ * document. A Port extension (Horizon closes the connection without a body);
+ * EventSource clients see it as a message of type `error`, then reconnect with
+ * `Last-Event-ID` set to the last payment they received.
+ */
+export function formatProblemFrame(problem: Problem): string {
+  return formatSseFrame("error", problem);
+}
+
 /** The options of a payment stream. */
 export interface PaymentStreamOptions {
   /** Only stream the payments of these accounts, when given. */
@@ -40,6 +51,12 @@ export interface PaymentStreamOptions {
   readonly pollIntervalMs?: number;
   /** The network passphrase, used to parse transaction envelopes. */
   readonly networkPassphrase?: string;
+  /**
+   * Transient upstream failures (timeout, node unavailable) tolerated in a
+   * row before the stream fails. Default 5. Any other failure, a pruned
+   * cursor among them, fails the stream at once.
+   */
+  readonly maxConsecutiveErrors?: number;
 }
 
 /** A payment stream, as an async iterable of payments. */
@@ -63,6 +80,8 @@ export function createPaymentStream(
 ): PaymentStream {
   const limit = options.limit ?? 100;
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
+  const maxErrors = options.maxConsecutiveErrors ?? 5;
+  let errors = 0;
   let closed = false;
   let cursor: string | undefined = options.cursor;
   let startLedger = options.startLedger;
@@ -82,17 +101,30 @@ export function createPaymentStream(
       let page: Awaited<ReturnType<RpcBackend["getEvents"]>>;
       try {
         page = await backend.getEvents(request);
-      } catch {
-        await sleep(pollIntervalMs);
-        continue;
+        errors = 0;
+      } catch (error) {
+        // D17: never swallow. Transient failures are retried a bounded number
+        // of times; anything else (pruned cursor, malformed answer) ends the stream.
+        const upstream = classifyUpstreamError("getEvents", error);
+        if (closed) return;
+        if ((upstream.kind === "timeout" || upstream.kind === "unavailable") && ++errors <= maxErrors) {
+          await sleep(pollIntervalMs);
+          continue;
+        }
+        throw upstream;
       }
 
       if (page.events.length > 0) {
-        cursor = page.cursor;
-        startLedger = undefined;
-        const { payments } = await resolvePayments(backend, page.events, {
+        const { payments, skipped } = await resolvePayments(backend, page.events, {
           ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
         });
+        // A transfer whose transaction could not be read may be a payment:
+        // fail rather than skip it silently, and keep the cursor before it.
+        if (skipped.transaction_unavailable > 0) {
+          throw new UpstreamError("unavailable", "getTransaction", skipped.transaction_unavailable + " transaction(s) could not be read");
+        }
+        cursor = page.cursor;
+        startLedger = undefined;
         for (const payment of payments) {
           if (accounts.length > 1 && !accounts.includes(payment.from) && !accounts.includes(payment.to)) {
             continue;

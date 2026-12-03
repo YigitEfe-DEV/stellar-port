@@ -7,6 +7,8 @@
  * reads `extras.invalid_field` keeps working.
  */
 
+import { UpstreamError } from "./rpc.js";
+
 const TYPE_BASE = "https://stellar.org/horizon-errors/";
 
 export interface Problem {
@@ -60,8 +62,9 @@ export function badRequest(field: string, reason: string): PortError {
   });
 }
 
-export function notFound(): PortError {
+export function notFound(extras?: Record<string, string>): PortError {
   return new PortError(404, "Resource Missing", {
+    ...(extras ? { extras } : {}),
     detail:
       "The resource at the url requested was not found.  This usually occurs for one of two reasons:  " +
       "The url requested is not valid, or no data in our database could be found with the parameters provided.",
@@ -78,10 +81,61 @@ export function beforeHistory(oldestLedger: number): PortError {
   });
 }
 
+/**
+ * Port extension, not a Horizon type: a Horizon route outside the Payments /
+ * Wallet compatibility profile (docs/endpoint-matrix.md "Out of profile"), or
+ * a write route (Port is read only). 501, like Horizon's `not_implemented`, so
+ * a client never mistakes it for an empty result.
+ */
+export function unsupportedEndpoint(endpoint: string, reason = "outside the Port compatibility profile"): PortError {
+  return new PortError(501, "Unsupported Endpoint", {
+    type: "unsupported_endpoint",
+    detail:
+      "This endpoint is part of Horizon but not of the compatibility profile this Port instance serves. " +
+      "See the endpoint matrix for the supported routes.",
+    extras: { endpoint, reason },
+  });
+}
+
+/**
+ * Port extension, not a Horizon type: the upstream Stellar RPC node could not
+ * answer (timeout, unreachable, malformed answer, missing method). 503 with
+ * the RPC method and the failure kind; the RPC error message is not echoed.
+ */
+export function upstreamUnavailable(method: string, reason: string): PortError {
+  return new PortError(503, "Upstream Unavailable", {
+    type: "upstream_unavailable",
+    detail: "The Stellar RPC node behind this Port instance could not answer the request. Retry later.",
+    extras: { upstream_method: method, reason },
+  });
+}
+
+/**
+ * An UpstreamError as the problem it means for the client: a pruned ledger is
+ * Horizon's 410 `before_history`; a JSON-RPC error the node raised against
+ * Port's own request is a 500 (Port's bug, not an outage); everything else is
+ * 503 `upstream_unavailable`.
+ */
+export function problemOfUpstream(error: UpstreamError): PortError {
+  if (error.kind === "pruned" && error.oldestLedger !== undefined) {
+    return beforeHistory(error.oldestLedger);
+  }
+  if (error.kind === "rpc_error") {
+    return new PortError(500, "Internal Server Error", {
+      detail: "An error occurred while processing this request.",
+      extras: { upstream_method: error.method, reason: "rpc_error" },
+    });
+  }
+  return upstreamUnavailable(error.method, error.kind);
+}
+
 /** Turn anything thrown by a handler into a problem document. */
 export function problemOf(error: unknown): Problem {
   if (error instanceof PortError) {
     return error.problem;
+  }
+  if (error instanceof UpstreamError) {
+    return problemOfUpstream(error).problem;
   }
   return new PortError(500, "Internal Server Error", {
     detail: "An error occurred while processing this request.",

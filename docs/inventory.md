@@ -238,3 +238,109 @@ authorized flag; the record carried a non-Horizon `num_signatures`;
 Open: durable store and backfill for the index (week 07); pool-share
 balances have no live parity sample yet (shape from the XDR and Horizon
 docs); Hubble bootstrap to evaluate with Person 3.
+
+## Roadmap week 02 status (2026-12-02, workstream 1): RPC transport and capabilities
+
+| Piece | What it does | Guarded by |
+| --- | --- | --- |
+| `callUpstream` / `sdkRpcBackend` (`src/rpc.ts`) | Per-call timeout (default 10 s, CLI `--rpc-timeout`); bounded retry with doubling backoff (default 2 extra attempts, CLI `--rpc-retries`) only for methods in `READ_METHODS` and only on `timeout`/`unavailable`; cancellation through an `AbortSignal` | `transport.test.ts` |
+| `UpstreamError` | Classifies failures: `timeout`, `unavailable` (socket errors, HTTP 429/5xx), `method_unavailable` (-32601), `pruned` (-32600 "must be within the ledger range: A - B", oldest ledger parsed), `rpc_error`, `malformed`, `aborted`, `unknown` | `transport.test.ts` |
+| Shape checks | Every SDK answer is checked for the documented fields; a malformed answer is an error, never a partial record | `transport.test.ts` "rejects a malformed answer instead of passing it on" |
+| `probeCapabilities` (`src/capabilities.ts`) | `CapabilityManifest` from getNetwork, getVersionInfo, getHealth, getLatestLedger; `unavailable` only on -32601, otherwise `unknown`; `classicEvents` is `unknown` (not probed) | `capabilities.test.ts` |
+| CLI startup gate | `serve --network X` probes first; refuses to start when the node serves another passphrase; warns (and serves) when the network cannot be confirmed | `capabilities.test.ts` (`startupNetworkCheck`) |
+| D12 `GET /` (`src/root.ts`) | Passphrase and protocol from getNetwork, versions from getVersionInfo, ledgers and close time from getHealth. Values equal `horizon/root` except `history_elder_ledger` (RPC window). `core_supported_protocol_version` is not reported by RPC and is listed in `port_capabilities.unavailable_fields` | `capabilities.test.ts` |
+
+Limits: stellar-sdk 17.4 `rpc.Server` takes no per-request `AbortSignal`
+(only a client-wide `timeout`), so cancellation stops the wait and further
+retries; the socket ends at the SDK timeout, which the CLI sets to the same
+value. A concurrency limit for upstream calls is not implemented (only the
+existing per-page `mapLimit`).
+
+## Roadmap week 03 status (2026-12-03, workstream 1): error classes and stream errors
+
+| # | Fix | Guarded by |
+| --- | --- | --- |
+| — | `unsupported_endpoint` (501): every route listed under "Out of profile" in the endpoint matrix, plus account/ledger/transaction sub-collections Port does not serve, answers a problem naming the route template (`extras.endpoint`). Any non-GET/HEAD request is refused the same way with `reason: "Port is read only"`. Unknown paths stay 404 | `errors.test.ts` |
+| — | `upstream_unavailable` (503): `UpstreamError` of kind timeout, unavailable, malformed, method_unavailable, aborted or unknown; `pruned` becomes Horizon's 410 `before_history` with the oldest ledger RPC reported; a JSON-RPC error against Port's own request is 500. The RPC message is not echoed | `errors.test.ts` |
+| D17 | The payment stream no longer swallows errors: transient failures (timeout, unavailable) are retried at most `maxConsecutiveErrors` (5) times in a row; anything else ends the stream with an `event: error` frame carrying the problem. A cursor below `oldestLedger` is a 410 before headers | `errors.test.ts` |
+| new | Silent short pages: a transfer whose transaction lookup failed was counted as `transaction_unavailable` and skipped, so a REST page or the stream could miss a payment during an RPC hiccup. Both now fail with 503 instead (ADR-002 "unknown is not empty") | `errors.test.ts` "fails a payment page whose transaction cannot be read instead of returning it short" |
+
+`unsupported_endpoint` and `upstream_unavailable` are Port types published
+under `https://stellar.org/horizon-errors/`; Horizon never sends them. The
+`event: error` frame is a Port extension; Horizon closes the stream without a
+body.
+
+## Metrics hooks (2026-12-03, workstream 1)
+
+`PortOptions.metrics` (contract `PortMetrics`, `src/contracts.ts`): every HTTP
+request is reported once, on `close`, with its route template
+(`routeOf`: `/accounts/{id}/payments`, `/transactions/{hash}`, out-of-profile
+templates, `unmatched`), never the raw path; every RPC call is reported by
+method with `ok`/`error`/`timeout` (duration includes transport retries).
+`GET /metrics` serves `render()` as `text/plain; version=0.0.4`, 404 without
+metrics. A throwing hook never breaks a response. Guarded by `metrics.test.ts`
+with a fake; the CLI passes no implementation yet (Person 3).
+
+## Roadmap week 04 status (2026-12-03, workstream 1): transaction record (D15)
+
+`GET /transactions/{hash}` answers a Horizon transaction record decoded from
+the raw `getTransaction` (`_getTransaction`: envelope and result XDR stay
+byte-identical, metadata is not decoded).
+
+| Field | Source | Evidence |
+| --- | --- | --- |
+| `id`, `hash`, `ledger`, `successful` | `txHash`, `ledger`, `status` | fixture |
+| `paging_token` | TOID `(ledger, applicationOrder, 0)` | fixture (11 records) |
+| `created_at` | `createdAt` (Unix seconds; string in getTransaction, number in getTransactions) | fixture |
+| `source_account`, `source_account_sequence`, `max_fee`, `operation_count`, `memo_type`, `signatures`, `preconditions` | envelope XDR | fixture (v1, memo none, time bounds with and without `max_time`) |
+| `fee_account` | envelope (fee source for fee bumps) | fixture (non-bump) |
+| `fee_charged` | result XDR `feeCharged` (bigint) | fixture |
+| `fee_meta_xdr` | **unavailable**: not in getTransaction | `port_completeness.unavailable_fields` |
+| `account_muxed(_id)`, `fee_account_muxed(_id)`, `memo`, `memo_bytes`, `ledgerbounds`, `min_account_sequence*`, `extra_signers`, `fee_bump_transaction`, `inner_transaction` | envelope | synthetic only (`transactions.test.ts`), names from Horizon's protocol struct |
+
+Unknown hash: 404 with Horizon's body plus `extras` naming the RPC window
+searched, because RPC cannot tell "older than the window" from "never
+existed". Undecodable XDR: 503 `upstream_unavailable` (`reason: malformed`).
+
+## Roadmap week 04 status (2026-12-03, workstream 1): ledgers
+
+`GET /ledgers/{sequence}` and `GET /ledgers` from raw `getLedgers`
+(`_getLedgers`, request `{ startLedger, pagination: { limit } }` as captured).
+
+| Field | Source |
+| --- | --- |
+| `id`, `hash`, `sequence`, `closed_at` | `hash`, `sequence`, `ledgerCloseTime` |
+| `prev_hash`, `total_coins`, `fee_pool`, `base_fee_in_stroops`, `base_reserve_in_stroops`, `max_tx_set_size`, `protocol_version` | `headerXdr` (`LedgerHeaderHistoryEntry`); coins via `formatStroops` (bigint) |
+| `header_xdr` | the entry's `LedgerHeader`, re-encoded (Horizon serves the header, RPC the history entry) |
+| `successful_transaction_count`, `failed_transaction_count`, `operation_count` | `metadataXdr` results (fee-bump inner result decides success; operations of successful transactions) |
+| `tx_set_operation_count` | operations of every envelope in the generalized transaction set (classic and parallel Soroban phases) |
+
+Evidence: `horizon/ledger_anchor` equal byte for byte (25 successful, 2
+failed, 64 / 67 operations); `horizon/ledgers_page_asc` links equal. The
+header is checked against the ledger's sequence and hash before use.
+
+Coverage: below `oldestLedger` → 410 (checked against getHealth before the
+call for lists; on RPC refusal for a single ledger, so a data-lake-backed RPC
+that serves older ledgers still answers); above `latestLedger` → 404; a
+descending page stops at the window start and its `next` gives the 410.
+
+Cost: every record decodes the full `LedgerCloseMeta` (~700 KB per testnet
+ledger), about 30 ms; a 200-ledger page takes several seconds. Counts could
+be cached per ledger (immutable) later.
+
+## Roadmap week 04 status (2026-12-03, workstream 1): transaction list
+
+`GET /transactions` pages `getTransactions` (raw). Paging token and cursor =
+transaction TOID `(ledger, applicationOrder, 0)`, also a valid exclusive RPC
+cursor. Ascending: from `oldestLedger` (no cursor) or the cursor, 200 per
+call, an under-full RPC batch is the end. Descending: windows of 1, 2, 4 …
+64 ledgers below the cursor, read ascending and reversed; a window cut by
+the call budget is dropped and `next` points at its upper bound, so nothing
+is skipped. `include_failed=true` keeps failed transactions (default: only
+successful, as Horizon). Evidence: `transactions.test.ts` against
+`rpc/getTransactions_anchor` + `horizon/transactions_in_ledger` (10 records,
+cursors). Records list `fee_meta_xdr` as unavailable, as the single lookup.
+
+Assumptions to verify live: getTransactions returns an under-full batch only
+at the latest ledger (no sparse batches); Horizon's page links for
+`include_failed=true` (Port's links carry cursor/limit/order only).

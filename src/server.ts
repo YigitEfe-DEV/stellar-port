@@ -2,13 +2,68 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { StrKey } from "@stellar/stellar-sdk";
 import { checkProviderNetwork, staticKeyProvider, type AccountDataProvider } from "./accounts/provider.js";
 import { INVALID_ACCOUNT_ID, loadAccount, type PortAccount } from "./accounts/service.js";
-import { badRequest, notFound, problemOf } from "./errors.js";
+import { probeCapabilities, type CapabilityProbe } from "./capabilities.js";
+import type { PortMetrics } from "./contracts.js";
+import { badRequest, beforeHistory, notFound, PortError, problemOf, unsupportedEndpoint } from "./errors.js";
+import { instrumentBackend, METRICS_CONTENT_TYPE, observeRequest } from "./metrics.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
-import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
+import { fetchLedger, fetchLedgerPage, parseLedgerSequence } from "./ledgers.js";
+import { rootResource } from "./root.js";
+import { fetchTransactionPage, transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
+import { parsePageQuery, parseTransactionListParams, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
-import { createPaymentStream, formatPaymentFrame } from "./sse.js";
-import { parseToid } from "./toid.js";
+import { createPaymentStream, formatPaymentFrame, formatProblemFrame } from "./sse.js";
+import { decodeToid, parseToid } from "./toid.js";
+
+/**
+ * Horizon routes outside the Payments / Wallet profile
+ * (docs/endpoint-matrix.md "Out of profile"). They answer a documented 501
+ * `unsupported_endpoint`, never 404 or an empty page. Matched on the path
+ * template so the problem names the route, not the raw path.
+ */
+const OUT_OF_PROFILE: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/offers(\/[^/]+(\/trades)?)?$/, "/offers"],
+  [/^\/trades$/, "/trades"],
+  [/^\/effects$/, "/effects"],
+  [/^\/operations(\/[^/]+(\/effects)?)?$/, "/operations"],
+  [/^\/liquidity_pools(\/[^/]+(\/(effects|operations|trades|transactions))?)?$/, "/liquidity_pools"],
+  [/^\/claimable_balances(\/[^/]+(\/(operations|transactions))?)?$/, "/claimable_balances"],
+  [/^\/assets$/, "/assets"],
+  [/^\/order_book$/, "/order_book"],
+  [/^\/trade_aggregations$/, "/trade_aggregations"],
+  [/^\/paths(\/strict-receive|\/strict-send)?$/, "/paths"],
+  [/^\/fee_stats$/, "/fee_stats"],
+  [/^\/accounts$/, "/accounts"],
+  [/^\/accounts\/[^/]+\/(operations|effects|trades|offers|transactions)$/, "/accounts/{id}/$1"],
+  [/^\/accounts\/[^/]+\/data\/[^/]+$/, "/accounts/{id}/data/{key}"],
+  [/^\/ledgers\/[^/]+\/(operations|effects|payments|transactions)$/, "/ledgers/{sequence}/$1"],
+  [/^\/transactions\/[^/]+\/(operations|effects|payments)$/, "/transactions/{hash}/$1"],
+];
+
+/**
+ * The route template of a path, for metrics labels: bounded cardinality, no
+ * account ids, hashes or ledger numbers.
+ */
+export function routeOf(path: string): string {
+  if (path === "/" || path === "/metrics" || path === "/port/capabilities" || path === "/payments" || path === "/transactions" || path === "/ledgers") {
+    return path;
+  }
+  if (/^\/accounts\/[^/]+\/payments$/.test(path)) return "/accounts/{id}/payments";
+  if (/^\/accounts\/[^/]+$/.test(path)) return "/accounts/{id}";
+  if (/^\/transactions\/[^/]+$/.test(path)) return "/transactions/{hash}";
+  if (/^\/ledgers\/[^/]+$/.test(path)) return "/ledgers/{sequence}";
+  return outOfProfileRoute(path) ?? "unmatched";
+}
+
+/** The out-of-profile route template a path belongs to, if any. */
+export function outOfProfileRoute(path: string): string | undefined {
+  for (const [pattern, template] of OUT_OF_PROFILE) {
+    const match = pattern.exec(path);
+    if (match) return template.replace("$1", match[1] ?? "");
+  }
+  return undefined;
+}
 
 /** The options of the bridge. */
 export interface PortOptions {
@@ -37,6 +92,12 @@ export interface PortOptions {
    * Required by createPortServer.
    */
   readonly publicBaseUrl?: string;
+  /**
+   * Metrics hooks (src/contracts.ts). When set, every request is reported by
+   * route template, every RPC call by method, and `GET /metrics` serves
+   * `render()`. When absent, `/metrics` is 404.
+   */
+  readonly metrics?: PortMetrics;
 }
 
 /** A client with the shape of the Horizon client, backed by Stellar RPC. */
@@ -46,7 +107,7 @@ export class PortClient {
   readonly providers: readonly AccountDataProvider[];
 
   constructor(backend: RpcBackend, options: PortOptions = {}) {
-    this.backend = backend;
+    this.backend = options.metrics ? instrumentBackend(backend, options.metrics) : backend;
     this.options = options;
     this.providers = [
       ...(options.trustlineAssets && options.trustlineAssets.length > 0 ? [staticKeyProvider(options.trustlineAssets)] : []),
@@ -55,6 +116,13 @@ export class PortClient {
     for (const provider of this.providers) {
       checkProviderNetwork(provider, options.networkPassphrase);
     }
+  }
+
+  /** Probe the RPC node (network, version, retention). Never throws. */
+  capabilities(): Promise<CapabilityProbe> {
+    return probeCapabilities(this.backend, {
+      ...(this.options.networkPassphrase !== undefined ? { networkPassphrase: this.options.networkPassphrase } : {}),
+    });
   }
 
   /** The account endpoints. */
@@ -72,13 +140,24 @@ export class PortClient {
   /** The transaction endpoints. */
   transactions() {
     return {
-      /** The transaction with the given hash. */
-      transaction: async (hash: string): Promise<unknown> => {
-        const transaction = await this.backend.getTransaction(hash);
-        if (!transaction || transaction.status === "NOT_FOUND") {
+      /**
+       * The Horizon record of the transaction with the given hash (D15).
+       * NOT_FOUND cannot tell "never existed" from "outside the RPC window",
+       * so the 404 names the window it searched.
+       */
+      transaction: async (hash: string, base: string): Promise<HorizonTransactionRecord> => {
+        if (!/^[0-9a-fA-F]{64}$/.test(hash)) {
           throw notFound();
         }
-        return transaction;
+        const transaction = await this.backend.getTransaction(hash.toLowerCase());
+        if (transaction.status === "NOT_FOUND") {
+          throw notFound({
+            reason: "not found in the RPC retention window; older transactions cannot be told apart from unknown ones",
+            ...(transaction.oldestLedger !== undefined ? { oldest_ledger: String(transaction.oldestLedger) } : {}),
+            ...(transaction.latestLedger !== undefined ? { latest_ledger: String(transaction.latestLedger) } : {}),
+          });
+        }
+        return transactionRecord(transaction, base, this.options.networkPassphrase);
       },
     };
   }
@@ -111,8 +190,15 @@ export function createPortServer(client: PortClient, options: PortOptions = {}):
     throw new Error("createPortServer: publicBaseUrl is required to build HAL links");
   }
   const base = normaliseBaseUrl(configured);
+  const metrics = options.metrics ?? client.options.metrics;
   return createServer((request: IncomingMessage, response: ServerResponse) => {
-    handle(client, options, base, request, response).catch((error: unknown) => {
+    if (metrics) {
+      const started = performance.now();
+      const route = routeOf(new URL(request.url ?? "/", "http://placeholder.invalid").pathname);
+      // `close` fires for finished responses and for clients that went away (SSE).
+      response.once("close", () => observeRequest(metrics, route, response.statusCode, performance.now() - started));
+    }
+    handle(client, { ...options, ...(metrics ? { metrics } : {}) }, base, request, response).catch((error: unknown) => {
       const problem = problemOf(error);
       if (response.headersSent) {
         response.end();
@@ -136,17 +222,39 @@ async function handle(
   const url = new URL(request.url ?? "/", "http://placeholder.invalid");
   const path = url.pathname;
 
+  // Port is read only (CLAUDE.md, ADR-001): no route accepts a write.
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    throw unsupportedEndpoint(request.method + " " + path, "Port is read only");
+  }
+  const outOfProfile = outOfProfileRoute(path);
+  if (outOfProfile !== undefined) {
+    throw unsupportedEndpoint(outOfProfile);
+  }
+
   if (path === "/") {
-    const health = await client.backend.getHealth();
-    writeJson(response, 200, {
-      horizon_version: "port-0.1.0",
-      network_passphrase: options.networkPassphrase ?? "",
-      current_protocol_version: 30,
-      core_latest_ledger: health.latestLedger,
-      history_latest_ledger: health.latestLedger,
-      history_elder_ledger: health.oldestLedger,
-      core_elder_ledger: health.oldestLedger,
-    });
+    const configured = options.networkPassphrase ?? client.options.networkPassphrase;
+    writeJson(response, 200, await rootResource(client.backend, base, configured));
+    return;
+  }
+
+  if (path === "/metrics") {
+    if (!options.metrics) {
+      throw notFound();
+    }
+    let text: string;
+    try {
+      text = options.metrics.render();
+    } catch {
+      throw new PortError(500, "Internal Server Error", { detail: "The metrics could not be rendered." });
+    }
+    response.writeHead(200, { "content-type": METRICS_CONTENT_TYPE });
+    response.end(text);
+    return;
+  }
+
+  if (path === "/port/capabilities") {
+    const { manifest } = await client.capabilities();
+    writeJson(response, 200, manifest, "application/json; charset=utf-8");
     return;
   }
 
@@ -173,9 +281,43 @@ async function handle(
     return;
   }
 
+  if (path === "/transactions") {
+    const query = parsePageQuery(url.searchParams);
+    const { includeFailed } = parseTransactionListParams(url.searchParams);
+    if (wantsEventStream(request)) {
+      throw unsupportedEndpoint("/transactions (stream)", "transaction streaming is outside the Port compatibility profile");
+    }
+    const result = await fetchTransactionPage(client.backend, query, base, {
+      includeFailed,
+      ...(client.options.networkPassphrase ? { networkPassphrase: client.options.networkPassphrase } : {}),
+    });
+    writeJson(response, 200, page(base, path, query, result.records, result.cursors));
+    return;
+  }
+
+  if (path === "/ledgers") {
+    const query = parsePageQuery(url.searchParams);
+    if (wantsEventStream(request)) {
+      throw unsupportedEndpoint("/ledgers (stream)", "ledger streaming is outside the Port compatibility profile");
+    }
+    const result = await fetchLedgerPage(client.backend, query, base);
+    writeJson(response, 200, page(base, path, query, result.records, result.cursors));
+    return;
+  }
+
+  const ledgerMatch = /^\/ledgers\/([^/]+)$/.exec(path);
+  if (ledgerMatch) {
+    const sequence = parseLedgerSequence(decodeURIComponent(ledgerMatch[1] as string));
+    if (sequence === undefined) {
+      throw notFound();
+    }
+    writeJson(response, 200, await fetchLedger(client.backend, sequence, base));
+    return;
+  }
+
   const transactionMatch = /^\/transactions\/([^/]+)$/.exec(path);
   if (transactionMatch) {
-    const transaction = await client.transactions().transaction(transactionMatch[1] as string);
+    const transaction = await client.transactions().transaction(decodeURIComponent(transactionMatch[1] as string), base);
     writeJson(response, 200, transaction);
     return;
   }
@@ -204,10 +346,17 @@ async function streamPayments(
     throw badRequest("account_id", INVALID_ACCOUNT_ID);
   }
   const health = await client.backend.getHealth();
-  const start =
-    query.cursor === "" || query.cursor === "now"
-      ? { startLedger: health.latestLedger }
-      : { cursor: rpcCursorAfter(parseToid(query.cursor)) };
+  let start: { startLedger: number } | { cursor: string };
+  if (query.cursor === "" || query.cursor === "now") {
+    start = { startLedger: health.latestLedger };
+  } else {
+    const after = parseToid(query.cursor);
+    // A cursor below the RPC window is an explicit 410 before the stream opens (D17).
+    if (decodeToid(after).ledger < health.oldestLedger) {
+      throw beforeHistory(health.oldestLedger);
+    }
+    start = { cursor: rpcCursorAfter(after) };
+  }
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -223,8 +372,14 @@ async function streamPayments(
   });
   // The response, not the request, reports a client that went away.
   response.on("close", () => stream.close());
-  for await (const payment of stream) {
-    response.write(formatPaymentFrame(payment));
+  try {
+    for await (const payment of stream) {
+      response.write(formatPaymentFrame(payment));
+    }
+  } catch (error) {
+    // D17: the stream ends with the problem instead of retrying forever
+    // silently. A client reconnects with the id of the last frame it got.
+    response.write(formatProblemFrame(problemOf(error)));
   }
   response.end();
 }

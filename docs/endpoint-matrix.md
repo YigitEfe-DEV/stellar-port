@@ -20,7 +20,7 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | `cursor` | Decimal TOID string; `now`; garbage → 400 (fixture `error_bad_cursor`) | **Done**: exclusive TOID kept as string/bigint; mapped to RPC `pad19(H−1)-4294967294` | Mapping verified on single- and multi-operation transactions (fake RPC) and on live testnet pages |
 | HAL envelope | `_links.{self,next,prev}`, `_embedded.records[]` | **Done**: identical to Horizon on live testnet with the same base URL | — |
 | SSE | `Accept: text/event-stream` switches a list endpoint to streaming; `Last-Event-ID` / `cursor` resume | Negotiation and start point done; reconnect, backfill, `Last-Event-ID` are week 09 | Precedence of `Last-Event-ID` vs `cursor` to verify |
-| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | **Done** for 400/404/410; `unsupported_endpoint`, `upstream_unavailable` still to add | Exact Horizon status for rate limit (429) to capture |
+| Errors | Problem JSON: `type`, `title`, `status`, `detail`, optional `extras` | **Done** for 400/404/410; **done (2026-12-03)**: 501 `unsupported_endpoint` (out-of-profile routes, any non-GET) and 503 `upstream_unavailable` (`extras.upstream_method`, `extras.reason`). Both are Port extensions under Horizon's type base; Horizon itself never emits them | Exact Horizon status for rate limit (429) to capture |
 | History | Full history (`history_elder_ledger` 128 on testnet) | RPC window only; cursor below it → `410 before_history` (Horizon's own type) | Provider choice (week 05/07) |
 
 ## P0
@@ -35,7 +35,9 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | Elder ledger differs from Horizon by design; clients that assume full history must read it |
 | Errors | RPC down → 503 `upstream_unavailable` |
 | Evidence | `horizon/root`, `rpc/getNetwork`, `rpc/getVersionInfo`, `rpc/getHealth` |
-| Current code | D12 |
+| Status | `partial` (2026-12-02): every Horizon root field except `core_supported_protocol_version` (listed in `port_capabilities.unavailable_fields`); ledger, time, passphrase and protocol values equal `horizon/root` except `history_elder_ledger` (by design). `_links` only for served routes plus `port_capabilities`. Test `capabilities.test.ts` |
+| Extension | `GET /port/capabilities`: `CapabilityManifest` (`src/contracts.ts`) from getNetwork/getVersionInfo/getHealth/getLatestLedger |
+| Current code | D12 fixed |
 
 ### `GET /payments` and `GET /accounts/{id}/payments` (REST + SSE)
 
@@ -50,7 +52,7 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Coverage | RPC retention only. Cursor older than `oldestLedger` → explicit coverage error (RPC returns `-32600`; fixture `rpc/getEvents_pruned`) |
 | Evidence | `horizon/payment_anchor_page`, `horizon/payments_in_ledger`, `horizon/account_from_payments`, `rpc/getEvents_anchor_ledger`, `rpc/getEvents_transfer_only` |
 | Status | `partial`: `payment` operations of successful transactions with HAL, paging in both orders, REST/SSE negotiation; live parity. Missing: other record types, `include_failed=true` (400), `join` (400), SSE reconnect |
-| Current code | D17 open |
+| Current code | D17 fixed: SSE ends with an `event: error` problem frame (pruned cursor, malformed answer, transient failures beyond 5 in a row); cursor below the window → 410 before the stream opens; a transfer whose transaction cannot be read fails the page/stream (503) instead of being skipped |
 
 ## P1
 
@@ -64,7 +66,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | `fee_meta_xdr` vs RPC `resultMetaXdr` — format to confirm; `result_meta_xdr` removed from Horizon; NOT_FOUND inside vs outside retention must give different errors |
 | Errors | Unknown hash in window → 404; hash outside window → cannot be distinguished by RPC alone → `coverage_gap` note in 404 `extras` |
 | Evidence | `horizon/transaction_anchor`, `horizon/transactions_in_ledger`, `horizon/error_tx_not_found`, `rpc/getTransaction_anchor`, `rpc/getTransactions_anchor`, `rpc/getTransaction_not_found` |
-| Current code | D15 |
+| Status | `GET /transactions/{hash}`: `partial` (2026-12-03). 11 testnet transactions reproduced byte-for-byte in field order, links included, except `fee_meta_xdr`: RPC getTransaction has no fee-processing changes (they are in the ledger's `LedgerCloseMeta`), so it is omitted and listed in `port_completeness.unavailable_fields`. Fee bump (`fee_bump_transaction`, `inner_transaction`), muxed sources, memos and V2 preconditions are decoded but have no fixture. 404 carries `extras.oldest_ledger`/`latest_ledger` (window searched). Malformed hash → 404 without an RPC call (Horizon behaviour not captured). `GET /transactions`: `partial` (2026-12-03): records and next/prev cursors equal `horizon/transactions_in_ledger` (same 10 records, served from `/transactions` over a fake window holding ledger 6028204); `include_failed` supported, `join` 400, streaming 501; asc follows RPC cursors (TOID), desc scans ledger windows backwards; 20 getTransactions calls per page, then `next` at the scan position; cursor below the window, or a desc page with nothing left in it, → 410 |
+| Current code | D15 fixed (`src/transactions.ts`) |
 
 ### `GET /ledgers/{sequence}` and `GET /ledgers`
 
@@ -75,7 +78,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Mapping | Header XDR → prev hash, coins, fee pool, base fee/reserve, max tx set size, protocol. Counts from `metadataXdr` (tx results) |
 | Known incompatibility | Deep history only on data-lake-backed providers; public SDF testnet RPC is bounded by `oldestLedger` |
 | Evidence | `horizon/ledger_anchor`, `horizon/ledgers_page_asc`, `rpc/getLedgers_anchor` |
-| Current code | Not implemented |
+| Status | `partial` (2026-12-03): `GET /ledgers/{sequence}` reproduces `horizon/ledger_anchor` byte for byte (all fields, links). `GET /ledgers` reproduces the `_links` of `horizon/ledgers_page_asc` and its first record; the other two records are synthetic (only one ledger captured). Paging token = TOID `(seq, 0, 0)`; desc reads ascending and reverses. Below the RPC window → 410 `before_history`; above the latest ledger → 404; malformed sequence → 404 (Horizon not captured); `Accept: text/event-stream` → 501. Each record decodes the ledger's `LedgerCloseMeta` (~700 KB on testnet, ~30 ms) for counts |
+| Current code | `src/ledgers.ts` |
 
 ### `GET /accounts/{id}`
 
