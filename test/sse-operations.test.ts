@@ -193,3 +193,41 @@ describe("closeAll", () => {
     expect((await refused.json()).extras).toEqual({ reason: "shutting_down" });
   });
 });
+
+describe("request error log", () => {
+  it("logs 5xx answers and failed streams with route template and redacted message", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const { createLogger } = await import("../src/observability/index.js");
+    const { UpstreamError } = await import("../src/rpc.js");
+    const logger = createLogger({ write: (line) => void lines.push(JSON.parse(line)) });
+    const rpc = new FakeRpc(1_000, 2_000);
+    const secret = "S" + "A".repeat(55);
+    rpc.getHealth = async () => {
+      throw new UpstreamError("unavailable", "getHealth", "node down, key " + secret);
+    };
+    const client = new PortClient(rpc, { networkPassphrase: Networks.TESTNET });
+    const server = createPortServer(client, { publicBaseUrl: "https://port.example.com", logger });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+
+    const account = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+    const response = await fetch(url + "/accounts/" + account + "/payments?cursor=now", { headers: { accept: "text/event-stream" } });
+    expect(response.status).toBe(503);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      level: "error",
+      msg: "request failed",
+      method: "GET",
+      route: "/accounts/{id}/payments",
+      status: 503,
+      type: "https://stellar.org/horizon-errors/upstream_unavailable",
+    });
+    expect(JSON.stringify(lines)).not.toContain(secret);
+    expect(JSON.stringify(lines)).not.toContain(account);
+
+    // 4xx answers are the client's problem and are not logged.
+    expect((await fetch(url + "/nowhere")).status).toBe(404);
+    expect(lines).toHaveLength(1);
+  });
+});

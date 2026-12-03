@@ -105,6 +105,13 @@ async function startPort(rpcUrl: string, extra: string[] = []): Promise<Child> {
   return { process: child, url: "http://127.0.0.1:" + port, stderr: () => stderr, exited };
 }
 
+function logLines(stderr: string): Array<Record<string, unknown>> {
+  return stderr
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
 function openStream(url: string): Promise<{ response: IncomingMessage; ended: Promise<void> }> {
   return new Promise((resolve, reject) => {
     httpGet(url + "/payments?cursor=now", { headers: { accept: "text/event-stream" } }, (response) => {
@@ -147,6 +154,9 @@ describe("graceful shutdown (child process)", () => {
 
     const exit = await port.exited;
     expect(exit).toMatchObject({ code: 0, signal: null });
+    const log = logLines(port.stderr());
+    expect(log.find((line) => line.msg === "shutting down")).toMatchObject({ level: "info", signal: "SIGTERM", timeout_ms: 10_000 });
+    expect(log.find((line) => line.msg === "drained")).toMatchObject({ streams_closed: 1 });
     // Waited for the 1.5 s request, not for the 10 s budget.
     expect(exit.at - signalled).toBeLessThan(8_000);
   });
@@ -174,5 +184,31 @@ describe("graceful shutdown (child process)", () => {
     expect((await fetch(port.url + "/transactions/" + ANCHOR_HASH)).status).toBe(200);
     port.process.kill("SIGINT");
     expect(await port.exited).toMatchObject({ code: 0, signal: null });
+  });
+});
+
+describe("--log-level (child process)", () => {
+  it("logs a JSON startup line on stderr and keeps the stdout line", async () => {
+    const rpcUrl = await fakeRpcNode(() => 0);
+    const port = await startPort(rpcUrl + "/?apikey=hunter2");
+    port.process.kill("SIGTERM");
+    await port.exited;
+    const listening = logLines(port.stderr()).find((line) => line.msg === "listening");
+    expect(listening).toMatchObject({ level: "info", service: "stellar-port", host: "127.0.0.1", max_streams: 1000, sse_heartbeat_s: 15, shutdown_timeout_s: 10 });
+    expect(listening?.rpc_host).toBe(new URL(rpcUrl).host);
+    expect(port.stderr()).not.toContain("hunter2");
+  });
+
+  it("drops lines under the level", async () => {
+    const rpcUrl = await fakeRpcNode(() => 0);
+    const port = await startPort(rpcUrl, ["--log-level", "warn"]);
+    port.process.kill("SIGTERM");
+    expect(await port.exited).toMatchObject({ code: 0 });
+    expect(logLines(port.stderr()).filter((line) => line.level === "info" || line.level === "debug")).toEqual([]);
+  });
+
+  it("refuses an unknown level", async () => {
+    const rpcUrl = await fakeRpcNode(() => 0);
+    await expect(startPort(rpcUrl, ["--log-level", "verbose"])).rejects.toThrow(/--log-level must be debug, info, warn or error/);
   });
 });

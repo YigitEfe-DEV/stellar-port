@@ -8,7 +8,7 @@ import { ledgerMetaIndex } from "./accounts/meta-index.js";
 import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
-import { createPrometheusMetrics } from "./observability/index.js";
+import { createLogger, createPrometheusMetrics, parseLogLevel, type Logger } from "./observability/index.js";
 import { sseStreamsOf } from "./sse.js";
 import { exitOnSignals } from "./shutdown.js";
 import { startupNetworkCheck } from "./capabilities.js";
@@ -32,6 +32,7 @@ program
   .option("--no-metrics", "do not collect metrics or serve GET /metrics")
   .option("--sse-heartbeat <s>", "seconds between two keepalive comments on an event stream (0: none)", parseNumber, 15)
   .option("--max-streams <n>", "event streams open at once in this process; more answer 503 (0: no limit)", parseNumber, 1000)
+  .option("--log-level <level>", "lowest level of the JSON log lines on stderr: debug, info, warn or error", "info")
   .option("--shutdown-timeout <s>", "on SIGTERM/SIGINT, seconds to wait for in-flight requests before closing them", parseNumber, 10)
   .option(
     "--trustline-asset <CODE:ISSUER...>",
@@ -67,7 +68,11 @@ program
       sseHeartbeat: number;
       maxStreams: number;
       shutdownTimeout: number;
+      logLevel: string;
     }) => {
+      const level = parseLogLevel(options.logLevel, "debug");
+      if (level !== options.logLevel.toLowerCase()) throw new Error("--log-level must be debug, info, warn or error");
+      const logger = createLogger({ level, base: { service: "stellar-port" } });
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
       }
@@ -110,24 +115,48 @@ program
       const http = createPortServer(client, {
         sse: { heartbeatMs: Math.round(options.sseHeartbeat * 1000), maxStreams: options.maxStreams },
         ...(options.network ? { networkPassphrase: options.network } : {}),
+        logger,
         publicBaseUrl: options.publicUrl ?? "http://" + options.host + ":" + options.port,
       });
       // Refuse to serve another network than the configured one (roadmap week 02).
       return client.capabilities().then(({ manifest }) => {
         const verdict = startupNetworkCheck(manifest, options.network);
-        if (verdict.message) process.stderr.write((verdict.refuse ? "refusing to start: " : "warning: ") + verdict.message + "\n");
+        if (verdict.message) {
+          if (verdict.refuse) logger.error("refusing to start: " + verdict.message);
+          else logger.warn(verdict.message);
+        }
         if (verdict.refuse) {
           process.exitCode = 1;
           return;
         }
-        if (index) runIngestLoop(index);
+        if (index) runIngestLoop(index, logger);
         http.listen(options.port, options.host, () => {
+          // Kept on stdout, unchanged, for scripts that wait for it.
           process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
+          logger.info("listening", {
+            host: options.host,
+            port: options.port,
+            rpc_host: rpcHost(options.rpc),
+            network: options.network ?? null,
+            metrics: options.metrics,
+            sse_heartbeat_s: options.sseHeartbeat,
+            max_streams: options.maxStreams,
+            shutdown_timeout_s: options.shutdownTimeout,
+          });
         });
-        exitOnSignals(http, { timeoutMs: Math.round(options.shutdownTimeout * 1000) });
+        exitOnSignals(http, { timeoutMs: Math.round(options.shutdownTimeout * 1000), logger });
       });
     },
   );
+
+/** The host of the RPC URL only: a path or query may carry a provider API key. */
+function rpcHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "invalid";
+  }
+}
 
 /** A numeric option; validation happens in the action. */
 function parseNumber(value: string): number {
@@ -135,13 +164,13 @@ function parseNumber(value: string): number {
 }
 
 /** Keep the metadata index caught up: ingest until current, then poll every ledger close. */
-function runIngestLoop(index: { ingestNext(): Promise<number> }): void {
+function runIngestLoop(index: { ingestNext(): Promise<number> }, logger: Logger): void {
   const tick = async () => {
     let applied = 0;
     try {
       applied = await index.ingestNext();
     } catch (error) {
-      process.stderr.write("meta index: " + (error instanceof Error ? error.message : String(error)) + "\n");
+      logger.error("meta index ingest failed", { error: error instanceof Error ? error.message : String(error) });
     }
     setTimeout(tick, applied > 0 ? 0 : 5000).unref();
   };
