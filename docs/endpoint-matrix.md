@@ -35,7 +35,9 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | Elder ledger differs from Horizon by design; clients that assume full history must read it |
 | Errors | RPC down → 503 `upstream_unavailable` |
 | Evidence | `horizon/root`, `rpc/getNetwork`, `rpc/getVersionInfo`, `rpc/getHealth` |
-| Current code | D12 |
+| Status | `partial` (2026-12-02): every Horizon root field except `core_supported_protocol_version` (listed in `port_capabilities.unavailable_fields`); ledger, time, passphrase and protocol values equal `horizon/root` except `history_elder_ledger` (by design). `_links` only for served routes plus `port_capabilities`. Test `capabilities.test.ts` |
+| Extension | `GET /port/capabilities`: `CapabilityManifest` (`src/contracts.ts`) from getNetwork/getVersionInfo/getHealth/getLatestLedger |
+| Current code | D12 fixed |
 
 ### `GET /payments` and `GET /accounts/{id}/payments` (REST + SSE)
 

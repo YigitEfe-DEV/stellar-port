@@ -7,10 +7,10 @@ Roadmap: `stellar-port-roadmap-kisi-1.md`. Note: the repository's own
 | Roadmap week | Item | Status | Evidence / gap |
 | --- | --- | --- | --- |
 | W01 | Inventory, endpoint matrix, ADR-001/002, fixtures, CI | done | `docs/inventory.md`, `docs/endpoint-matrix.md`, `docs/adr/`, `test/fixtures/testnet/2026-12-01/` |
-| W02 | RPC transport: timeout, bounded retry (reads only), cancellation | open | only the Horizon key provider has a timeout |
-| W02 | Capability manifest (network, methods, retention) | open | `CapabilityManifest` contract in `src/contracts.ts` |
-| W02 | `GET /` from `getNetwork`/`getVersionInfo` (D12) | partial | reads `getHealth`; protocol hard-coded 30 |
-| W02 | Tests: network mismatch, timeout, unavailable method, malformed response | open | |
+| W02 | RPC transport: timeout, bounded retry (reads only), cancellation | done | `src/rpc.ts` `callUpstream`/`sdkRpcBackend`; `transport.test.ts` ("times out a call that never answers", "retries a read that timed out…", "stops after the bounded number of retries", "never retries a method that is not a known read", "cancels a pending call and does not retry it"). SDK 17 has no per-request AbortSignal: abort stops the wait, socket bounded by SDK `timeout`. Concurrency limit: not done |
+| W02 | Capability manifest (network, methods, retention) | done | `src/capabilities.ts`, `GET /port/capabilities`; `capabilities.test.ts` ("builds the manifest from the testnet fixtures", "serves the capability manifest"). `classicEvents` stays `unknown` (not probed). CLI refuses to start on mismatch. v1/v2 split: open (no v2 observed) |
+| W02 | `GET /` from `getNetwork`/`getVersionInfo` (D12) | done | `src/root.ts`; `capabilities.test.ts` ("answers the root from getNetwork, getVersionInfo and getHealth (D12)", "uses the node's real passphrase, not the configured one"). `core_supported_protocol_version` listed unavailable |
+| W02 | Tests: network mismatch, timeout, unavailable method, malformed response, pruned ledger | done | `capabilities.test.ts` ("reports a network mismatch, and the CLI gate refuses to serve", "marks a method the node does not implement as unavailable…", "treats a malformed answer as unknown…"); `transport.test.ts` ("reports a pruned ledger…", "rejects a malformed answer…") |
 | W03 | HAL, paging, cursor validation, base URL (D13, D14, D16, D18) | done | `http.test.ts`, `paging.test.ts`, `query.test.ts` |
 | W03 | `unsupported_endpoint`, `upstream_unavailable` problems | open | matrix row "Errors" |
 | W03 | Stream errors surface (D17) | open | `src/sse.ts` |

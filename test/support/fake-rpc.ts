@@ -105,9 +105,27 @@ export class FakeRpc implements RpcBackend {
     this.events.sort((a, b) => (a.toid === b.toid ? a.index - b.index : a.toid < b.toid ? -1 : 1));
   }
 
+  /** The passphrase getNetwork reports. */
+  passphrase: string = Networks.TESTNET;
+
   async getHealth() {
     this.calls.push({ method: "getHealth" });
     return { latestLedger: this.latestLedger, oldestLedger: this.oldestLedger };
+  }
+
+  async getNetwork() {
+    this.calls.push({ method: "getNetwork" });
+    return { passphrase: this.passphrase, protocolVersion: 30 };
+  }
+
+  async getVersionInfo() {
+    this.calls.push({ method: "getVersionInfo" });
+    return { version: "30.0.1-fake", protocolVersion: 30, captiveCoreVersion: "stellar-core 30.0.0 (fake)" };
+  }
+
+  async getLatestLedger() {
+    this.calls.push({ method: "getLatestLedger" });
+    return { sequence: this.latestLedger, protocolVersion: 30 };
   }
 
   async getEvents(request: Parameters<RpcBackend["getEvents"]>[0]) {

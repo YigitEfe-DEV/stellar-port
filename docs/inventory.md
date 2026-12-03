@@ -238,3 +238,20 @@ authorized flag; the record carried a non-Horizon `num_signatures`;
 Open: durable store and backfill for the index (week 07); pool-share
 balances have no live parity sample yet (shape from the XDR and Horizon
 docs); Hubble bootstrap to evaluate with Person 3.
+
+## Roadmap week 02 status (2026-12-02, workstream 1): RPC transport and capabilities
+
+| Piece | What it does | Guarded by |
+| --- | --- | --- |
+| `callUpstream` / `sdkRpcBackend` (`src/rpc.ts`) | Per-call timeout (default 10 s, CLI `--rpc-timeout`); bounded retry with doubling backoff (default 2 extra attempts, CLI `--rpc-retries`) only for methods in `READ_METHODS` and only on `timeout`/`unavailable`; cancellation through an `AbortSignal` | `transport.test.ts` |
+| `UpstreamError` | Classifies failures: `timeout`, `unavailable` (socket errors, HTTP 429/5xx), `method_unavailable` (-32601), `pruned` (-32600 "must be within the ledger range: A - B", oldest ledger parsed), `rpc_error`, `malformed`, `aborted`, `unknown` | `transport.test.ts` |
+| Shape checks | Every SDK answer is checked for the documented fields; a malformed answer is an error, never a partial record | `transport.test.ts` "rejects a malformed answer instead of passing it on" |
+| `probeCapabilities` (`src/capabilities.ts`) | `CapabilityManifest` from getNetwork, getVersionInfo, getHealth, getLatestLedger; `unavailable` only on -32601, otherwise `unknown`; `classicEvents` is `unknown` (not probed) | `capabilities.test.ts` |
+| CLI startup gate | `serve --network X` probes first; refuses to start when the node serves another passphrase; warns (and serves) when the network cannot be confirmed | `capabilities.test.ts` (`startupNetworkCheck`) |
+| D12 `GET /` (`src/root.ts`) | Passphrase and protocol from getNetwork, versions from getVersionInfo, ledgers and close time from getHealth. Values equal `horizon/root` except `history_elder_ledger` (RPC window). `core_supported_protocol_version` is not reported by RPC and is listed in `port_capabilities.unavailable_fields` | `capabilities.test.ts` |
+
+Limits: stellar-sdk 17.4 `rpc.Server` takes no per-request `AbortSignal`
+(only a client-wide `timeout`), so cancellation stops the wait and further
+retries; the socket ends at the SDK timeout, which the CLI sets to the same
+value. A concurrency limit for upstream calls is not implemented (only the
+existing per-page `mapLimit`).

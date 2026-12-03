@@ -2,9 +2,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { StrKey } from "@stellar/stellar-sdk";
 import { checkProviderNetwork, staticKeyProvider, type AccountDataProvider } from "./accounts/provider.js";
 import { INVALID_ACCOUNT_ID, loadAccount, type PortAccount } from "./accounts/service.js";
+import { probeCapabilities, type CapabilityProbe } from "./capabilities.js";
 import { badRequest, notFound, problemOf } from "./errors.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
+import { rootResource } from "./root.js";
 import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame } from "./sse.js";
@@ -55,6 +57,13 @@ export class PortClient {
     for (const provider of this.providers) {
       checkProviderNetwork(provider, options.networkPassphrase);
     }
+  }
+
+  /** Probe the RPC node (network, version, retention). Never throws. */
+  capabilities(): Promise<CapabilityProbe> {
+    return probeCapabilities(this.backend, {
+      ...(this.options.networkPassphrase !== undefined ? { networkPassphrase: this.options.networkPassphrase } : {}),
+    });
   }
 
   /** The account endpoints. */
@@ -137,16 +146,14 @@ async function handle(
   const path = url.pathname;
 
   if (path === "/") {
-    const health = await client.backend.getHealth();
-    writeJson(response, 200, {
-      horizon_version: "port-0.1.0",
-      network_passphrase: options.networkPassphrase ?? "",
-      current_protocol_version: 30,
-      core_latest_ledger: health.latestLedger,
-      history_latest_ledger: health.latestLedger,
-      history_elder_ledger: health.oldestLedger,
-      core_elder_ledger: health.oldestLedger,
-    });
+    const configured = options.networkPassphrase ?? client.options.networkPassphrase;
+    writeJson(response, 200, await rootResource(client.backend, base, configured));
+    return;
+  }
+
+  if (path === "/port/capabilities") {
+    const { manifest } = await client.capabilities();
+    writeJson(response, 200, manifest, "application/json; charset=utf-8");
     return;
   }
 

@@ -8,6 +8,7 @@ import { ledgerMetaIndex } from "./accounts/meta-index.js";
 import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
+import { startupNetworkCheck } from "./capabilities.js";
 import { registerMigrationCommands } from "./migration/cli.js";
 
 const program = new Command();
@@ -22,7 +23,9 @@ program
   .requiredOption("--rpc <url>", "the URL of the Stellar RPC node")
   .option("--port <number>", "the port to listen on", (value: string) => Number.parseInt(value, 10), 3000)
   .option("--host <host>", "the address to bind to", "127.0.0.1")
-  .option("--network <passphrase>", "the network passphrase of the node")
+  .option("--network <passphrase>", "the network passphrase of the node; Port refuses to start if the node serves another")
+  .option("--rpc-timeout <ms>", "timeout of one RPC call, in milliseconds (0: none)", (value: string) => Number.parseInt(value, 10), 10_000)
+  .option("--rpc-retries <n>", "extra attempts for a read call that timed out or found the node unavailable", (value: string) => Number.parseInt(value, 10), 2)
   .option(
     "--trustline-asset <CODE:ISSUER...>",
     "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
@@ -51,23 +54,31 @@ program
       accountKeysHorizon?: string;
       accountKeysMetaIndex?: boolean;
       metaIndexStart?: number;
+      rpcTimeout: number;
+      rpcRetries: number;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
       }
-      const backend = sdkRpcBackend(new rpc.Server(options.rpc));
+      if (!Number.isInteger(options.rpcTimeout) || options.rpcTimeout < 0) throw new Error("--rpc-timeout must be a whole number of milliseconds");
+      if (!Number.isInteger(options.rpcRetries) || options.rpcRetries < 0 || options.rpcRetries > 10) throw new Error("--rpc-retries must be 0..10");
+      // The SDK timeout bounds the socket; callUpstream's timeout bounds the wait (same value).
+      const backend = sdkRpcBackend(
+        new rpc.Server(options.rpc, { allowHttp: options.rpc.startsWith("http://"), timeout: options.rpcTimeout }),
+        { timeoutMs: options.rpcTimeout, retries: options.rpcRetries },
+      );
       const providers: AccountDataProvider[] = [];
+      let index: ReturnType<typeof ledgerMetaIndex> | undefined;
       if (options.accountKeysHorizon) {
         if (!options.network) throw new Error("--account-keys-horizon needs --network");
         providers.push(horizonKeyProvider({ baseUrl: options.accountKeysHorizon, networkPassphrase: options.network }));
       }
       if (options.accountKeysMetaIndex) {
-        const index = ledgerMetaIndex(backend, {
+        index = ledgerMetaIndex(backend, {
           ...(options.metaIndexStart !== undefined ? { startLedger: options.metaIndexStart } : {}),
           ...(options.network ? { networkPassphrase: options.network } : {}),
         });
         providers.push(index);
-        runIngestLoop(index);
       }
       const client = new PortClient(backend, {
         ...(options.network ? { networkPassphrase: options.network } : {}),
@@ -79,8 +90,18 @@ program
         ...(options.network ? { networkPassphrase: options.network } : {}),
         publicBaseUrl: options.publicUrl ?? "http://" + options.host + ":" + options.port,
       });
-      http.listen(options.port, options.host, () => {
-        process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
+      // Refuse to serve another network than the configured one (roadmap week 02).
+      return client.capabilities().then(({ manifest }) => {
+        const verdict = startupNetworkCheck(manifest, options.network);
+        if (verdict.message) process.stderr.write((verdict.refuse ? "refusing to start: " : "warning: ") + verdict.message + "\n");
+        if (verdict.refuse) {
+          process.exitCode = 1;
+          return;
+        }
+        if (index) runIngestLoop(index);
+        http.listen(options.port, options.host, () => {
+          process.stdout.write("the bridge listens on http://" + options.host + ":" + options.port + "\n");
+        });
       });
     },
   );
