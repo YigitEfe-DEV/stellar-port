@@ -188,9 +188,7 @@ program
       throw new Error("--target must be port or rpc");
     }
     const target = options.target;
-    // `migrateSource(source, { target })` is Person 2's signature on main
-    // (CodemodOptions). Typed locally so this branch compiles before the merge.
-    const migrate = migrateSource as (source: string, options?: { readonly target?: "port" | "rpc" }) => ReturnType<typeof migrateSource>;
+    const migrate = migrateSource;
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       const result = migrate(source, { target });

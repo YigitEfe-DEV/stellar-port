@@ -217,10 +217,7 @@ describe("--log-level (child process)", () => {
 
 describe("codemod --target (child process)", () => {
   const SOURCE = 'import { Horizon } from "@stellar/stellar-sdk";\nconst server = new Horizon.Server(url);\n';
-  const migrate = migrateSource as (source: string, options?: { target?: "port" | "rpc" }) => ReturnType<typeof migrateSource>;
-  // The RPC target is Person 2's work on main; before the merge this branch
-  // ignores the option, so the rpc case runs only where it is implemented.
-  const rpcSupported = migrate(SOURCE, { target: "rpc" }).source !== migrate(SOURCE).source;
+  const migrate = migrateSource;
 
   function codemod(args: string[]) {
     const dir = mkdtempSync(join(tmpdir(), "port-codemod-"));
@@ -244,7 +241,8 @@ describe("codemod --target (child process)", () => {
     expect(run.stderr).toContain("--target must be port or rpc");
   });
 
-  it.skipIf(!rpcSupported)("passes --target rpc to migrateSource", () => {
+  it("passes --target rpc to migrateSource", () => {
+    expect(migrate(SOURCE, { target: "rpc" }).source).not.toBe(migrate(SOURCE).source);
     const run = codemod(["--target", "rpc"]);
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(migrate(SOURCE, { target: "rpc" }).source);

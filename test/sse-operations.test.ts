@@ -190,7 +190,7 @@ describe("closeAll", () => {
     const refused = await fetch(url + "/payments?cursor=now", { headers: { accept: "text/event-stream" } });
     expect(refused.status).toBe(503);
     expect(refused.headers.get("connection")).toBe("close");
-    expect((await refused.json()).extras).toEqual({ reason: "shutting_down" });
+    expect(((await refused.json()) as any).extras).toEqual({ reason: "shutting_down" });
   });
 });
 
