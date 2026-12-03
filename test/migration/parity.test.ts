@@ -232,4 +232,32 @@ describe("parity engine", () => {
     expect(report.mismatches).toHaveLength(1);
     expect(acc.droppedMismatches).toBe(2);
   });
+
+  it("lists every case with its outcome and unknown reason, sorted", () => {
+    const cases = [
+      compareCase({ request: "/b", expected: { status: 200, body: { a: 1 } }, actual: { status: 200, body: { a: 2 } } }),
+      compareCase({ request: "/a", expected: { status: 200, body: { a: 1 } }, actual: { status: 200, body: { a: 1 } } }),
+      compareCase({ request: "/c", unknownReason: "no fixture" }),
+    ];
+    const report = buildParityReport(cases, { network: "testnet", reference: "r", candidate: "c", clock });
+    expect(report.cases).toEqual([
+      { endpoint: "/a", request: "/a", outcome: "equivalent" },
+      { endpoint: "/b", request: "/b", outcome: "mismatched" },
+      { endpoint: "/c", request: "/c", outcome: "unknown", reason: "no fixture" },
+    ]);
+    expect(report.truncatedMismatches).toBe(0);
+    expect(report.truncatedCases).toBe(0);
+  });
+
+  it("reports how many mismatch details and cases the caps dropped", () => {
+    const acc = new ParityAccumulator(1, 2);
+    for (let i = 0; i < 3; i++) {
+      acc.add(compareCase({ request: "/" + i, expected: { status: 200, body: { a: 1 } }, actual: { status: 200, body: { a: 2 } } }));
+    }
+    const report = acc.report({ network: "testnet", reference: "r", candidate: "c", clock });
+    expect(report.truncatedMismatches).toBe(2);
+    expect(report.cases).toHaveLength(2);
+    expect(report.truncatedCases).toBe(1);
+    expect(report.totals.compared).toBe(3);
+  });
 });

@@ -72,6 +72,29 @@ export interface ParityReport {
     readonly financialMismatches: number;
   };
   readonly mismatches: readonly ParityMismatch[];
+  /**
+   * One entry per compared case, sorted by endpoint, request, outcome,
+   * reason. Optional (added after v1; older reports lack it). Bounded like
+   * `mismatches`; `truncatedCases` counts the entries not kept.
+   */
+  readonly cases?: readonly ParityCaseSummary[];
+  /** Case entries not kept because of the in-memory cap. Absent means 0. */
+  readonly truncatedCases?: number;
+  /**
+   * Mismatch details not kept because of the in-memory cap (totals stay
+   * exact). Absent means 0 or an older producer.
+   */
+  readonly truncatedMismatches?: number;
+}
+
+/** The outcome of one compared case. `reason` is set for `unknown` cases. */
+export interface ParityCaseSummary {
+  /** Endpoint path template, e.g. `/accounts/{account_id}/payments`. */
+  readonly endpoint: string;
+  /** Concrete request path with query. */
+  readonly request: string;
+  readonly outcome: "equivalent" | "mismatched" | "unknown";
+  readonly reason?: string;
 }
 
 export interface ScanFinding {
@@ -84,6 +107,14 @@ export interface ScanFinding {
   readonly support: "supported" | "partial" | "unsupported" | "planned" | "unknown";
   /** Suggested RPC-native replacement, when one exists. */
   readonly rpcNative: string | null;
+  /** 1-based column of the match on `line`. Optional (added after v1). */
+  readonly column?: number;
+  /**
+   * The docs/endpoint-matrix.md row the support status comes from, e.g.
+   * `P0 GET /payments`; null when the usage maps to no single endpoint.
+   * Optional (added after v1).
+   */
+  readonly matrix?: string | null;
 }
 
 export interface ScanReport {

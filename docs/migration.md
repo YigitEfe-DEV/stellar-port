@@ -9,6 +9,7 @@ input gives the same bytes.
 | Command | Output | Exit code |
 | --- | --- | --- |
 | `stellar-port parity <expected.json> <actual.json>` | `stellar-port/parity@1` | 0 equivalent, 1 mismatched, 2 unknown |
+| `stellar-port parity-sse --reference <url> --candidate <url> --path <p> [--cursor c] [--max-events n] [--timeout ms]` | `stellar-port/parity@1` | 0 equivalent, 1 mismatched, 2 unknown |
 | `stellar-port shadow --primary <url> --port-url <url> --listen <port>` | proxy; `--report <file>` on SIGINT/SIGTERM | — |
 | `stellar-port scan <dir> [--out file]` | `stellar-port/scan@1` | 0 |
 | `stellar-port readiness --scan f [--parity f]` | `stellar-port/readiness@1` | 0 ready, 1 blocked, 2 unknown |
@@ -53,6 +54,12 @@ shape). `test/migration/parity-boundary.test.ts` enforces this.
 `fee_*`/`max_fee`, sequences, `successful`, `balances[]` entries, any field
 ending `_hash`/`_account`, any strkey value, and every missing or extra record.
 
+**Report extensions (optional, after v1).** `cases[]` lists every compared
+case as `{endpoint, request, outcome, reason?}` (sorted; `reason` on unknown
+cases). `truncatedMismatches` and `truncatedCases` count the details an
+in-memory cap dropped (Shadow Mode: 10 000 each); totals stay exact. Readers
+must treat an absent field as "not reported", not as zero.
+
 **Unknown is not success.** A case is `unknown` when a side is missing, a body
 is not JSON, the reference answered 5xx, the candidate declares it cannot
 answer (501, `unsupported_endpoint`, `not_implemented`, `before_history`) or
@@ -67,6 +74,33 @@ compares. `test/migration/golden-corpus.test.ts` runs it against an in-process
 Port backed by `test/support/fixture-rpc.ts`, an RpcBackend answered only from
 the captured RPC responses. Pages that need ledgers the RPC fixture does not
 hold are marked unknown. Results: [status/person-2.md](status/person-2.md).
+
+## SSE parity harness (`src/migration/parity/sse.ts`)
+
+Reads the same stream (`/payments`, `/accounts/{id}/payments`) from the
+reference and the candidate, from the same `cursor`, until `--max-events`
+record frames (default 50) or `--timeout` ms (default 30 000). GET only. An
+early close is followed by a reconnect with `Last-Event-ID` (at most
+`--max-reconnects`, default 3), as an EventSource does.
+
+- Record frames have an `id` and a JSON object `data`; Horizon's `open`/`hello`
+  frame, comments and `retry:` are ignored; `event: error` frames are recorded
+  as stream errors (stderr summary).
+- Stream case (request = the stream request): a candidate id seen twice is
+  `extra_record` (duplicate, e.g. a replay after reconnect); candidate ids not
+  strictly ascending (TOIDs compared as bigint) are `pagination_mismatch`;
+  inside the compared window a reference id the candidate lacks is
+  `missing_record` (gap), a surplus candidate id is `extra_record`.
+- Compared window: up to the smaller of the two last ids, so the side that
+  stopped earlier is not blamed. Ids past it are `unknown` cases ("outside
+  compared window"). Reference-side duplicates are deduplicated, not counted.
+- Every id on both sides is an event case (`<stream request>#id=<id>`),
+  compared with the Parity Engine rules above.
+- Reference non-200 or no answer, candidate no answer, or no events on either
+  side: the stream case is `unknown`. Candidate non-200: `status_mismatch`.
+
+Offline tests: `test/migration/sse-parity.test.ts` (two local fake SSE
+servers: reconnect, duplicate, gap, order, amount, timeout, status).
 
 ## Shadow Mode (`src/migration/shadow/`)
 
@@ -99,8 +133,22 @@ Walks a JS/TS tree (skips `node_modules`, `dist`, `build`, `coverage`, `.git`,
 `.trades()`, paths, order book, fee stats, `.stream(`, `.submitTransaction(`
 and literal Horizon URLs. Each finding gets the endpoint, Port support from a
 typed copy of [endpoint-matrix.md](endpoint-matrix.md) (`ENDPOINT_SUPPORT`,
-update both together) and the RPC-native replacement. Textual: it can
+update both together), its matrix row (`matrix`), the 1-based `column` and the
+RPC-native replacement. Textual: it can
 over-report unrelated `.payments()` calls and miss dynamic ones.
+
+## Codemod RPC-native target (`src/codemod/index.ts`)
+
+`migrateSource(source)` keeps the Port target (Horizon client to `PortClient`).
+`migrateSource(source, { target: "rpc" })` rewrites only same-shape cases:
+`Horizon.Server` to `rpc.Server`, the testnet Horizon URL literal in
+`new rpc.Server(...)` to `https://soroban-testnet.stellar.org`, `.loadAccount(`
+to `.getAccount(` (returns id and sequence only), and the SDK import (`rpc`
+added, `Horizon` dropped when unused). Every other scanner finding
+(`.payments()`, `.stream(`, `.submitTransaction(`, Horizon URLs, other server
+URLs) is left unchanged and returned as a `manual` change with its line and
+RPC-native replacement. Submissions and streams are never rewritten. The
+`stellar-port codemod` command does not expose `--target` yet.
 
 ## Exit Readiness (`src/migration/readiness/`)
 

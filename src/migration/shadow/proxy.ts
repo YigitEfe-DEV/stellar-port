@@ -42,6 +42,8 @@ export interface ShadowOptions {
   readonly maxBodyBytes?: number;
   /** Mismatch details kept in memory (totals stay exact). */
   readonly maxMismatches?: number;
+  /** Case summaries kept in memory (totals stay exact). */
+  readonly maxCases?: number;
   /** One line per proxied request, headers redacted. */
   readonly log?: (line: string) => void;
   /** Called with every finished comparison. Must not throw. */
@@ -122,7 +124,7 @@ export function createShadowProxy(options: ShadowOptions): ShadowProxy {
   const timeoutMs = options.candidateTimeoutMs ?? DEFAULT_CANDIDATE_TIMEOUT_MS;
   const maxBody = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const log = options.log ?? (() => {});
-  const accumulator = new ParityAccumulator(options.maxMismatches);
+  const accumulator = new ParityAccumulator(options.maxMismatches, options.maxCases);
   const stats: ShadowStats = { forwarded: 0, mirrored: 0, notMirroredMethod: 0, notMirroredOther: 0, dropped: 0, candidateErrors: 0, compared: 0 };
   const queue: Job[] = [];
   let running = 0;
