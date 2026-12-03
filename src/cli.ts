@@ -9,6 +9,7 @@ import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
 import { createPrometheusMetrics } from "./observability/index.js";
+import { sseStreamsOf } from "./sse.js";
 import { startupNetworkCheck } from "./capabilities.js";
 import { registerMigrationCommands } from "./migration/cli.js";
 
@@ -28,6 +29,8 @@ program
   .option("--rpc-timeout <ms>", "timeout of one RPC call, in milliseconds (0: none)", (value: string) => Number.parseInt(value, 10), 10_000)
   .option("--rpc-retries <n>", "extra attempts for a read call that timed out or found the node unavailable", (value: string) => Number.parseInt(value, 10), 2)
   .option("--no-metrics", "do not collect metrics or serve GET /metrics")
+  .option("--sse-heartbeat <s>", "seconds between two keepalive comments on an event stream (0: none)", parseNumber, 15)
+  .option("--max-streams <n>", "event streams open at once in this process; more answer 503 (0: no limit)", parseNumber, 1000)
   .option(
     "--trustline-asset <CODE:ISSUER...>",
     "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
@@ -59,11 +62,15 @@ program
       rpcTimeout: number;
       rpcRetries: number;
       metrics: boolean;
+      sseHeartbeat: number;
+      maxStreams: number;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
       }
       if (!Number.isInteger(options.rpcTimeout) || options.rpcTimeout < 0) throw new Error("--rpc-timeout must be a whole number of milliseconds");
+      if (!Number.isFinite(options.sseHeartbeat) || options.sseHeartbeat < 0) throw new Error("--sse-heartbeat must be a number of seconds >= 0");
+      if (!Number.isInteger(options.maxStreams) || options.maxStreams < 0) throw new Error("--max-streams must be a whole number >= 0");
       if (!Number.isInteger(options.rpcRetries) || options.rpcRetries < 0 || options.rpcRetries > 10) throw new Error("--rpc-retries must be 0..10");
       // The SDK timeout bounds the socket; callUpstream's timeout bounds the wait (same value).
       const backend = sdkRpcBackend(
@@ -88,9 +95,16 @@ program
         trustlineAssets: options.trustlineAsset ?? [],
         accountDataProviders: providers,
         incompleteAccounts: options.incompleteAccounts,
-        ...(options.metrics ? { metrics: createPrometheusMetrics() } : {}),
+        ...(options.metrics
+          ? {
+              metrics: createPrometheusMetrics({
+                gauges: [{ name: "sse_open_streams", help: "Event streams open right now.", read: () => sseStreamsOf(http)?.size ?? 0 }],
+              }),
+            }
+          : {}),
       });
       const http = createPortServer(client, {
+        sse: { heartbeatMs: Math.round(options.sseHeartbeat * 1000), maxStreams: options.maxStreams },
         ...(options.network ? { networkPassphrase: options.network } : {}),
         publicBaseUrl: options.publicUrl ?? "http://" + options.host + ":" + options.port,
       });
@@ -109,6 +123,11 @@ program
       });
     },
   );
+
+/** A numeric option; validation happens in the action. */
+function parseNumber(value: string): number {
+  return value.trim() === "" ? Number.NaN : Number(value);
+}
 
 /** Keep the metadata index caught up: ingest until current, then poll every ledger close. */
 function runIngestLoop(index: { ingestNext(): Promise<number> }): void {

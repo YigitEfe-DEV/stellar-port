@@ -29,6 +29,19 @@ export interface PrometheusMetricsOptions {
   readonly bucketsSeconds?: readonly number[];
   /** Metric name prefix. Default `stellar_port`. */
   readonly prefix?: string;
+  /**
+   * Gauges read at render time, e.g. open event streams. Not part of the
+   * `PortMetrics` contract: the owner of the value passes a reader here.
+   * A reader that throws or returns a non-finite number is skipped.
+   */
+  readonly gauges?: readonly PrometheusGauge[];
+}
+
+/** A gauge sampled when `/metrics` is rendered. `name` gets the prefix. */
+export interface PrometheusGauge {
+  readonly name: string;
+  readonly help: string;
+  readonly read: () => number;
 }
 
 const UPSTREAM_OUTCOMES = new Set(["ok", "error", "timeout"]);
@@ -121,6 +134,17 @@ export function createPrometheusMetrics(options: PrometheusMetricsOptions = {}):
           [labelKey({ label: "route" }), routes.overflowed],
           [labelKey({ label: "method" }), methods.overflowed],
         ]);
+        for (const gauge of options.gauges ?? []) {
+          let value: number;
+          try {
+            value = gauge.read();
+          } catch {
+            continue;
+          }
+          if (typeof value !== "number" || !Number.isFinite(value)) continue;
+          const name = `${prefix}_${sanitizeName(gauge.name)}`;
+          lines.push(`# HELP ${name} ${escapeHelp(gauge.help)}`, `# TYPE ${name} gauge`, `${name} ${formatNumber(value)}`);
+        }
         counter(lines, `${prefix}_metrics_label_overflow_total`, "Observations whose label value was replaced by \"other\" because of the cardinality cap.", overflow);
         return lines.join("\n") + "\n";
       } catch {
