@@ -123,6 +123,11 @@ export interface RpcTransaction {
   createdAt?: number | string;
   feeBump?: boolean;
   envelopeXdr?: xdr.TransactionEnvelope | string;
+  /** Base64 TransactionResult (raw) or parsed (SDK). */
+  resultXdr?: unknown;
+  /** The retention window at the time of the call (getTransaction only). */
+  oldestLedger?: number;
+  latestLedger?: number;
 }
 
 /** An event as the RPC returns it. */
@@ -393,6 +398,8 @@ export interface SdkRpcServer {
   getLatestLedger?(): Promise<unknown>;
   getEvents(request: unknown): Promise<unknown>;
   getTransaction(hash: string): Promise<unknown>;
+  /** Unparsed; keeps the envelope and result XDR byte-identical and skips decoding the metadata. */
+  _getTransaction?(hash: string): Promise<unknown>;
   getTransactions(request: unknown): Promise<unknown>;
   /** The unparsed variant; avoids decoding ~30 KB of metadata per transaction. */
   _getTransactions?(request: unknown): Promise<unknown>;
@@ -500,7 +507,7 @@ function rawSdkBackend(server: SdkRpcServer): RpcBackend {
     getTransaction: async (hash) =>
       check<RpcTransaction>(
         "getTransaction",
-        await server.getTransaction(hash),
+        await (server._getTransaction ? server._getTransaction(hash) : server.getTransaction(hash)),
         (v) => v.status === "SUCCESS" || v.status === "FAILED" || v.status === "NOT_FOUND",
         "status",
       ),

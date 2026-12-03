@@ -280,3 +280,24 @@ method with `ok`/`error`/`timeout` (duration includes transport retries).
 `GET /metrics` serves `render()` as `text/plain; version=0.0.4`, 404 without
 metrics. A throwing hook never breaks a response. Guarded by `metrics.test.ts`
 with a fake; the CLI passes no implementation yet (Person 3).
+
+## Roadmap week 04 status (2026-12-03, workstream 1): transaction record (D15)
+
+`GET /transactions/{hash}` answers a Horizon transaction record decoded from
+the raw `getTransaction` (`_getTransaction`: envelope and result XDR stay
+byte-identical, metadata is not decoded).
+
+| Field | Source | Evidence |
+| --- | --- | --- |
+| `id`, `hash`, `ledger`, `successful` | `txHash`, `ledger`, `status` | fixture |
+| `paging_token` | TOID `(ledger, applicationOrder, 0)` | fixture (11 records) |
+| `created_at` | `createdAt` (Unix seconds; string in getTransaction, number in getTransactions) | fixture |
+| `source_account`, `source_account_sequence`, `max_fee`, `operation_count`, `memo_type`, `signatures`, `preconditions` | envelope XDR | fixture (v1, memo none, time bounds with and without `max_time`) |
+| `fee_account` | envelope (fee source for fee bumps) | fixture (non-bump) |
+| `fee_charged` | result XDR `feeCharged` (bigint) | fixture |
+| `fee_meta_xdr` | **unavailable**: not in getTransaction | `port_completeness.unavailable_fields` |
+| `account_muxed(_id)`, `fee_account_muxed(_id)`, `memo`, `memo_bytes`, `ledgerbounds`, `min_account_sequence*`, `extra_signers`, `fee_bump_transaction`, `inner_transaction` | envelope | synthetic only (`transactions.test.ts`), names from Horizon's protocol struct |
+
+Unknown hash: 404 with Horizon's body plus `extras` naming the RPC window
+searched, because RPC cannot tell "older than the window" from "never
+existed". Undecodable XDR: 503 `upstream_unavailable` (`reason: malformed`).

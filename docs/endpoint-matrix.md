@@ -66,7 +66,8 @@ Evidence column refers to `test/fixtures/testnet/2026-12-01/{horizon,rpc}/*.json
 | Known incompatibility | `fee_meta_xdr` vs RPC `resultMetaXdr` — format to confirm; `result_meta_xdr` removed from Horizon; NOT_FOUND inside vs outside retention must give different errors |
 | Errors | Unknown hash in window → 404; hash outside window → cannot be distinguished by RPC alone → `coverage_gap` note in 404 `extras` |
 | Evidence | `horizon/transaction_anchor`, `horizon/transactions_in_ledger`, `horizon/error_tx_not_found`, `rpc/getTransaction_anchor`, `rpc/getTransactions_anchor`, `rpc/getTransaction_not_found` |
-| Current code | D15 |
+| Status | `GET /transactions/{hash}`: `partial` (2026-12-03). 11 testnet transactions reproduced byte-for-byte in field order, links included, except `fee_meta_xdr`: RPC getTransaction has no fee-processing changes (they are in the ledger's `LedgerCloseMeta`), so it is omitted and listed in `port_completeness.unavailable_fields`. Fee bump (`fee_bump_transaction`, `inner_transaction`), muxed sources, memos and V2 preconditions are decoded but have no fixture. 404 carries `extras.oldest_ledger`/`latest_ledger` (window searched). Malformed hash → 404 without an RPC call (Horizon behaviour not captured). `GET /transactions`: `planned` |
+| Current code | D15 fixed (`src/transactions.ts`) |
 
 ### `GET /ledgers/{sequence}` and `GET /ledgers`
 

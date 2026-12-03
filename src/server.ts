@@ -9,6 +9,7 @@ import { instrumentBackend, METRICS_CONTENT_TYPE, observeRequest } from "./metri
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
 import { rootResource } from "./root.js";
+import { transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
 import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame, formatProblemFrame } from "./sse.js";
@@ -138,13 +139,24 @@ export class PortClient {
   /** The transaction endpoints. */
   transactions() {
     return {
-      /** The transaction with the given hash. */
-      transaction: async (hash: string): Promise<unknown> => {
-        const transaction = await this.backend.getTransaction(hash);
-        if (!transaction || transaction.status === "NOT_FOUND") {
+      /**
+       * The Horizon record of the transaction with the given hash (D15).
+       * NOT_FOUND cannot tell "never existed" from "outside the RPC window",
+       * so the 404 names the window it searched.
+       */
+      transaction: async (hash: string, base: string): Promise<HorizonTransactionRecord> => {
+        if (!/^[0-9a-fA-F]{64}$/.test(hash)) {
           throw notFound();
         }
-        return transaction;
+        const transaction = await this.backend.getTransaction(hash.toLowerCase());
+        if (transaction.status === "NOT_FOUND") {
+          throw notFound({
+            reason: "not found in the RPC retention window; older transactions cannot be told apart from unknown ones",
+            ...(transaction.oldestLedger !== undefined ? { oldest_ledger: String(transaction.oldestLedger) } : {}),
+            ...(transaction.latestLedger !== undefined ? { latest_ledger: String(transaction.latestLedger) } : {}),
+          });
+        }
+        return transactionRecord(transaction, base, this.options.networkPassphrase);
       },
     };
   }
@@ -270,7 +282,7 @@ async function handle(
 
   const transactionMatch = /^\/transactions\/([^/]+)$/.exec(path);
   if (transactionMatch) {
-    const transaction = await client.transactions().transaction(transactionMatch[1] as string);
+    const transaction = await client.transactions().transaction(decodeURIComponent(transactionMatch[1] as string), base);
     writeJson(response, 200, transaction);
     return;
   }

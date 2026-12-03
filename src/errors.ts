@@ -62,8 +62,9 @@ export function badRequest(field: string, reason: string): PortError {
   });
 }
 
-export function notFound(): PortError {
+export function notFound(extras?: Record<string, string>): PortError {
   return new PortError(404, "Resource Missing", {
+    ...(extras ? { extras } : {}),
     detail:
       "The resource at the url requested was not found.  This usually occurs for one of two reasons:  " +
       "The url requested is not valid, or no data in our database could be found with the parameters provided.",
