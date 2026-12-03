@@ -419,3 +419,51 @@ and `horizon/root_latest` (12-03). Golden corpus `root` stays `mismatched`
 (non-financial: `friendbot`, `port_capabilities`, and the field skews listed
 in that test); its comment "root _links not produced yet" is stale (Person 2
 file, outcome unchanged so not edited).
+
+## Account payment scans: bounded time (2026-12-03, workstream 1)
+
+Finding (Person 2 live shadow run, reproduced): `GET /accounts/{id}/payments`
+for a sparse account answered 503 `upstream_unavailable` (`getEvents`
+timeout) after 54–56 s, while `/payments` worked. Cause: the descending scan
+doubled its window to 10 000 ledgers; RPC getEvents with the account filter
+over a range holding no match scans every ledger of it. Measured live
+(soroban-testnet, RPC window ~5 935 400–6 056 400, account
+`GDM6KOE2…`, 2 matches in the window):
+
+| Window (ledgers) | Recent (≤ 30 000 old) | Older (60 000–110 000 old) |
+| --- | --- | --- |
+| 1024 | 0.2–0.3 s | 2.1–2.6 s |
+| 2048 | 0.3 s | 0.4–1.0 s |
+| 4096 | 0.3–0.6 s | 0.7–2.4 s |
+| 8192 | 0.9–5.7 s | 0.7 s – >10 s (error) |
+| 10 000 | 0.6–4.7 s | 4.4–30.8 s |
+
+With the 10 s per-call timeout and 2 retries, one slow window costs 30 s and
+the page fails. A busy account (`GDBXA45U…`) fills the 1000-event limit in
+< 1 s at any window and was never slow.
+
+Fix (`src/paging.ts`):
+
+- account windows are capped at 4096 ledgers (global feed: 10 000) and stop
+  doubling after a call slower than 2 s;
+- a page has a 15 s wall-clock budget from its first RPC call, checked
+  before and raced against every getEvents call. When it runs out the page
+  ends `truncated` with `next` at the last fully scanned position (a window
+  cut mid-way is dropped and rescanned by the next page): no record is
+  skipped (`paging.test.ts` "ends a page on its time budget with
+  time_budget and resumes without loss", "answers within the budget when a
+  getEvents call never returns");
+- a truncated HTTP page carries `port_paging: { truncated: true, reason:
+  "call_budget" | "time_budget" }` (Port extension); a complete page has no
+  such field. Before, a call-budget cut was invisible in the body.
+
+Live after the fix, same sparse account, `order=desc&limit=10`: 15.0 s, 2
+records, `truncated`/`time_budget`, `next` = last record; following `next`:
+15.0 s, 0 records, `truncated`, `next` moved from ledger 6 052 904 to
+6 012 969. Busy account: 3.2 s, 10 records, complete.
+
+Open: a page cut with 0 records is still an empty page; a Horizon SDK that
+stops at the first empty page without reading `port_paging` stops early.
+Full fix needs the W07 event store (per-account index). The deadline makes
+the body depend on timing for slow scans (records are the same, only where
+the page ends differs).
