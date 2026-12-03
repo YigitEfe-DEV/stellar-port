@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { Command } from "commander";
 import type { ParityReport, ScanReport } from "../contracts.js";
 import { canonicalJson, systemClock, type Clock } from "./json.js";
-import { buildParityReport, compareCase, exchangeOf } from "./parity/index.js";
+import { buildParityReport, compareCase, exchangeOf, runSseParity } from "./parity/index.js";
 import { assessReadiness } from "./readiness/index.js";
 import { scanDirectory } from "./scan/index.js";
 import { createShadowProxy } from "./shadow/index.js";
@@ -23,7 +23,7 @@ const processIo: MigrationIo = {
 };
 
 /**
- * Registers the migration commands (parity, shadow, scan, readiness).
+ * Registers the migration commands (parity, parity-sse, shadow, scan, readiness).
  * Owned by the migration workstream; the runtime CLI only calls this.
  *
  * Every command writes canonical JSON (sorted keys). `--generated-at` pins the
@@ -66,6 +66,63 @@ export function registerMigrationCommands(program: Command, io: MigrationIo = pr
       // 0 equivalent, 1 mismatched, 2 unknown (not comparable is not success).
       io.setExitCode(result.outcome === "equivalent" ? 0 : result.outcome === "mismatched" ? 1 : 2);
     });
+
+  const integer = (name: string) => (value: string) => {
+    if (!/^\d+$/.test(value)) throw new Error(name + " must be a non-negative integer");
+    return Number.parseInt(value, 10);
+  };
+
+  program
+    .command("parity-sse")
+    .description("read the same SSE stream from a reference (Horizon) and a candidate (Port) and compare ids, order, gaps, duplicates and bodies; GET only")
+    .requiredOption("--reference <url>", "reference base URL (Horizon)")
+    .requiredOption("--candidate <url>", "candidate base URL (Port)")
+    .requiredOption("--path <path>", "stream path, e.g. /payments or /accounts/<id>/payments")
+    .option("--cursor <cursor>", "start cursor (paging token) for both streams")
+    .option("--max-events <n>", "stop each stream after n events", integer("--max-events"), 50)
+    .option("--timeout <ms>", "stop each stream after ms milliseconds", integer("--timeout"), 30_000)
+    .option("--max-reconnects <n>", "reconnects (with Last-Event-ID) after an early close", integer("--max-reconnects"), 3)
+    .option("--network <name>", "network name for the report", "testnet")
+    .option("--out <file>", "write the report to a file instead of stdout")
+    .option("--generated-at <iso>", "fixed report time")
+    .action(
+      async (options: {
+        reference: string;
+        candidate: string;
+        path: string;
+        cursor?: string;
+        maxEvents: number;
+        timeout: number;
+        maxReconnects: number;
+        network: string;
+        out?: string;
+        generatedAt?: string;
+      }) => {
+        if (!options.path.startsWith("/")) {
+          io.stderr("--path must start with /\n");
+          io.setExitCode(2);
+          return;
+        }
+        const run = await runSseParity(
+          {
+            reference: options.reference,
+            candidate: options.candidate,
+            path: options.path,
+            ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+            maxEvents: options.maxEvents,
+            timeoutMs: options.timeout,
+            maxReconnects: options.maxReconnects,
+          },
+          { network: options.network, clock: clockOf(options.generatedAt) },
+        );
+        emit(run.report, options.out);
+        const side = (c: typeof run.reference) => ({ status: c.status ?? null, events: c.records.length, connections: c.connections, endedBy: c.endedBy, errors: c.errors });
+        io.stderr(canonicalJson({ reference: side(run.reference), candidate: side(run.candidate) }));
+        const t = run.report.totals;
+        // 0 all equivalent, 1 any mismatch, 2 otherwise (unknown is not success).
+        io.setExitCode(t.mismatched > 0 ? 1 : t.unknown > 0 || t.compared === 0 ? 2 : 0);
+      },
+    );
 
   program
     .command("shadow")

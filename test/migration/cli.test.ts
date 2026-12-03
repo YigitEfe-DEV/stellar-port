@@ -21,10 +21,10 @@ function run(...args: string[]) {
 }
 
 describe("migration CLI", () => {
-  it("registers parity, shadow, scan and readiness", () => {
+  it("registers parity, parity-sse, shadow, scan and readiness", () => {
     const program = new Command();
     registerMigrationCommands(program);
-    expect(program.commands.map((c) => c.name()).sort()).toEqual(["parity", "readiness", "scan", "shadow"]);
+    expect(program.commands.map((c) => c.name()).sort()).toEqual(["parity", "parity-sse", "readiness", "scan", "shadow"]);
     const shadow = program.commands.find((c) => c.name() === "shadow")!;
     expect(shadow.options.map((o) => o.long)).toEqual(expect.arrayContaining(["--primary", "--port-url", "--listen"]));
   });
