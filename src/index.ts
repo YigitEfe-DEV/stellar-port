@@ -9,6 +9,7 @@
 export * from "./rpc.js";
 export * from "./capabilities.js";
 export * from "./root.js";
+export * from "./metrics.js";
 export type * from "./contracts.js";
 export * from "./amount.js";
 export * from "./asset.js";

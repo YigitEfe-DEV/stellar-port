@@ -269,3 +269,14 @@ existing per-page `mapLimit`).
 under `https://stellar.org/horizon-errors/`; Horizon never sends them. The
 `event: error` frame is a Port extension; Horizon closes the stream without a
 body.
+
+## Metrics hooks (2026-12-03, workstream 1)
+
+`PortOptions.metrics` (contract `PortMetrics`, `src/contracts.ts`): every HTTP
+request is reported once, on `close`, with its route template
+(`routeOf`: `/accounts/{id}/payments`, `/transactions/{hash}`, out-of-profile
+templates, `unmatched`), never the raw path; every RPC call is reported by
+method with `ok`/`error`/`timeout` (duration includes transport retries).
+`GET /metrics` serves `render()` as `text/plain; version=0.0.4`, 404 without
+metrics. A throwing hook never breaks a response. Guarded by `metrics.test.ts`
+with a fake; the CLI passes no implementation yet (Person 3).

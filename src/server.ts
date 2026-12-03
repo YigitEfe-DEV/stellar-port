@@ -3,7 +3,9 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { checkProviderNetwork, staticKeyProvider, type AccountDataProvider } from "./accounts/provider.js";
 import { INVALID_ACCOUNT_ID, loadAccount, type PortAccount } from "./accounts/service.js";
 import { probeCapabilities, type CapabilityProbe } from "./capabilities.js";
-import { badRequest, beforeHistory, notFound, problemOf, unsupportedEndpoint } from "./errors.js";
+import type { PortMetrics } from "./contracts.js";
+import { badRequest, beforeHistory, notFound, PortError, problemOf, unsupportedEndpoint } from "./errors.js";
+import { instrumentBackend, METRICS_CONTENT_TYPE, observeRequest } from "./metrics.js";
 import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js";
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
 import { rootResource } from "./root.js";
@@ -36,6 +38,21 @@ const OUT_OF_PROFILE: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/ledgers\/[^/]+\/(operations|effects|payments|transactions)$/, "/ledgers/{sequence}/$1"],
   [/^\/transactions\/[^/]+\/(operations|effects|payments)$/, "/transactions/{hash}/$1"],
 ];
+
+/**
+ * The route template of a path, for metrics labels: bounded cardinality, no
+ * account ids, hashes or ledger numbers.
+ */
+export function routeOf(path: string): string {
+  if (path === "/" || path === "/metrics" || path === "/port/capabilities" || path === "/payments" || path === "/transactions" || path === "/ledgers") {
+    return path;
+  }
+  if (/^\/accounts\/[^/]+\/payments$/.test(path)) return "/accounts/{id}/payments";
+  if (/^\/accounts\/[^/]+$/.test(path)) return "/accounts/{id}";
+  if (/^\/transactions\/[^/]+$/.test(path)) return "/transactions/{hash}";
+  if (/^\/ledgers\/[^/]+$/.test(path)) return "/ledgers/{sequence}";
+  return outOfProfileRoute(path) ?? "unmatched";
+}
 
 /** The out-of-profile route template a path belongs to, if any. */
 export function outOfProfileRoute(path: string): string | undefined {
@@ -73,6 +90,12 @@ export interface PortOptions {
    * Required by createPortServer.
    */
   readonly publicBaseUrl?: string;
+  /**
+   * Metrics hooks (src/contracts.ts). When set, every request is reported by
+   * route template, every RPC call by method, and `GET /metrics` serves
+   * `render()`. When absent, `/metrics` is 404.
+   */
+  readonly metrics?: PortMetrics;
 }
 
 /** A client with the shape of the Horizon client, backed by Stellar RPC. */
@@ -82,7 +105,7 @@ export class PortClient {
   readonly providers: readonly AccountDataProvider[];
 
   constructor(backend: RpcBackend, options: PortOptions = {}) {
-    this.backend = backend;
+    this.backend = options.metrics ? instrumentBackend(backend, options.metrics) : backend;
     this.options = options;
     this.providers = [
       ...(options.trustlineAssets && options.trustlineAssets.length > 0 ? [staticKeyProvider(options.trustlineAssets)] : []),
@@ -154,8 +177,15 @@ export function createPortServer(client: PortClient, options: PortOptions = {}):
     throw new Error("createPortServer: publicBaseUrl is required to build HAL links");
   }
   const base = normaliseBaseUrl(configured);
+  const metrics = options.metrics ?? client.options.metrics;
   return createServer((request: IncomingMessage, response: ServerResponse) => {
-    handle(client, options, base, request, response).catch((error: unknown) => {
+    if (metrics) {
+      const started = performance.now();
+      const route = routeOf(new URL(request.url ?? "/", "http://placeholder.invalid").pathname);
+      // `close` fires for finished responses and for clients that went away (SSE).
+      response.once("close", () => observeRequest(metrics, route, response.statusCode, performance.now() - started));
+    }
+    handle(client, { ...options, ...(metrics ? { metrics } : {}) }, base, request, response).catch((error: unknown) => {
       const problem = problemOf(error);
       if (response.headersSent) {
         response.end();
@@ -191,6 +221,21 @@ async function handle(
   if (path === "/") {
     const configured = options.networkPassphrase ?? client.options.networkPassphrase;
     writeJson(response, 200, await rootResource(client.backend, base, configured));
+    return;
+  }
+
+  if (path === "/metrics") {
+    if (!options.metrics) {
+      throw notFound();
+    }
+    let text: string;
+    try {
+      text = options.metrics.render();
+    } catch {
+      throw new PortError(500, "Internal Server Error", { detail: "The metrics could not be rendered." });
+    }
+    response.writeHead(200, { "content-type": METRICS_CONTENT_TYPE });
+    response.end(text);
     return;
   }
 
