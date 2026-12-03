@@ -17,8 +17,9 @@ RUN npm run build \
 # ---- runtime: compiled output and production deps only, non-root ----
 FROM node:22.23.5-alpine3.24 AS runtime
 ENV NODE_ENV=production
-# tini as PID 1: forwards SIGTERM so `docker stop` ends Node at once instead
-# of waiting for the kill timeout (Node as PID 1 ignores SIGTERM).
+# tini as PID 1 forwards SIGTERM to Node (Node as PID 1 would ignore it).
+# Port then drains for up to --shutdown-timeout (default 10 s) and exits 0;
+# keep `docker stop --time` / stop_grace_period above that value.
 RUN apk add --no-cache tini
 WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json ./package.json
