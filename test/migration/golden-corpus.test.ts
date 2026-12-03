@@ -71,7 +71,7 @@ describe("golden corpus: Port vs captured Horizon (testnet 2026-12-01)", () => {
       payment_invoke_host_function: "unknown", // /operations out of profile: 501 unsupported_endpoint
       payments_in_ledger: "unknown", // /ledgers/{sequence}/payments not routed: 501
       payments_recent_desc: "unknown",
-      root: "mismatched", // root _links not produced yet; fields match
+      root: "mismatched", // explained root fields + friendbot link, see below
       transaction_anchor: "mismatched", // fee_meta_xdr not served by RPC getTransaction
       transactions_in_ledger: "unknown", // /ledgers/{sequence}/transactions not routed: 501
     });
@@ -99,7 +99,10 @@ describe("golden corpus: Port vs captured Horizon (testnet 2026-12-01)", () => {
     const root = byName.root!.mismatches;
     expect(root.length).toBeGreaterThan(0);
     expect(root.every((m) => !m.financial)).toBe(true);
-    // Outside _links (which Port does not produce yet), every difference is explained:
+    // Every Horizon root link is reproduced except friendbot, which Horizon
+    // writes only when a friendbot URL is configured (not a Port concern).
+    expect(root.filter((m) => m.pointer.startsWith("/_links/")).map((m) => m.pointer)).toEqual(["/_links/friendbot"]);
+    // Outside _links, every difference is explained:
     expect(root.filter((m) => !m.pointer.startsWith("/_links/")).map((m) => m.pointer)).toEqual([
       "/core_latest_ledger", // captures one ledger apart (Horizon 6028208, RPC 6028207)
       "/core_supported_protocol_version", // not exposed by RPC; listed as unavailable

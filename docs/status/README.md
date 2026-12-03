@@ -25,16 +25,27 @@ npm ci && npm run check && npm run build
 - `npm run typecheck:tests`: 7 type errors in older test files (XDR union casts in `test/support/ledger.ts`, `meta-index.test.ts`; not a gate). Was 20 at extraction.
 - Person 2 and Person 3 roadmaps are missing; add them to `docs/roadmaps/` to replace the derived backlogs. Person 1: [`docs/roadmaps/person-1.md`](../roadmaps/person-1.md).
 
-## Last integration (2026-12-03)
+## Last integration (2026-12-03, round 2)
 
-Branches `ws/person-1`, `ws/person-2`, `ws/person-3` merged into `main`.
-Gates: 33 test files, 284 tests, build clean, `npm audit --omit=dev` 0
-vulnerabilities. Golden corpus (17 captures): 8 equivalent, 6 unknown,
-3 mismatched; the 3 financial mismatches are 2 capture-skew fields on the
-account record and `fee_meta_xdr`. Live testnet results: see person-1.md.
+Round 1 and round 2 branches of all three workstreams merged into `main`.
+Gates: 39 test files, 364 tests, build clean, `typecheck:tests` 7 known
+errors. Repository made public on GitHub the same day.
+
+Round 2 delivered: W06 payment-like records in `/payments` and account feeds
+(fixture set `test/fixtures/testnet/2026-12-03`, equal to Horizon for 7
+ledgers), Horizon root `_links`, time-bounded account scans with
+`port_paging.truncated`, SSE heartbeat / stream limit / `_links` / graceful
+drain / `--log-level`, SSE parity harness (`parity-sse`), report case lists,
+codemod `--target rpc`, live testnet Shadow Mode run (see person-2.md).
 
 ## Next unblocked work
 
-1. Person 1: W06 CAP-67 normalization so `/payments` includes `invoke_host_function`, `create_account`, `path_payment_*`, `account_merge` (live gap above); root `_links`.
-2. Person 2: live Shadow Mode run against testnet; SSE parity harness; contract additions (`ParityReport.cases`, `truncatedMismatches`).
-3. Person 3: first `docker compose up` on a host with Compose; SSE heartbeat and graceful drain requests to Person 1.
+1. Person 1 / Person 3: D20, SSE `/payments` must use `resolvePaymentRecords`
+   and `paymentFilters` (streams still send only `payment` records).
+2. Person 1: W07 durable event store (unblocks D19 issuer/invoker account
+   feeds and non-empty truncated pages); `/accounts/{id}/transactions`,
+   `/ledgers/{seq}/transactions`, `/ledgers/{seq}/payments` (still 501).
+3. Person 2: refresh `ENDPOINT_SUPPORT` in `src/migration/scan/rules.ts` from
+   the current endpoint matrix; live `/payments` parity re-run after W06.
+4. Person 3: first `docker compose up` on a host with Compose; calibrate
+   `--max-streams` and alert thresholds on pilot hardware.
