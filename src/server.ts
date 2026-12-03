@@ -10,8 +10,8 @@ import { accountLinks, normaliseBaseUrl, page, withPaymentLinks } from "./hal.js
 import { fetchPaymentPage, rpcCursorAfter, type PaymentPage } from "./paging.js";
 import { fetchLedger, fetchLedgerPage, parseLedgerSequence } from "./ledgers.js";
 import { rootResource } from "./root.js";
-import { transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
-import { parsePageQuery, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
+import { fetchTransactionPage, transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
+import { parsePageQuery, parseTransactionListParams, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
 import { createPaymentStream, formatPaymentFrame, formatProblemFrame } from "./sse.js";
 import { decodeToid, parseToid } from "./toid.js";
@@ -278,6 +278,20 @@ async function handle(
     const id = decodeURIComponent(accountMatch[1] as string);
     const account = await client.accounts().accountId(id);
     writeJson(response, 200, { _links: accountLinks(base, id), ...account });
+    return;
+  }
+
+  if (path === "/transactions") {
+    const query = parsePageQuery(url.searchParams);
+    const { includeFailed } = parseTransactionListParams(url.searchParams);
+    if (wantsEventStream(request)) {
+      throw unsupportedEndpoint("/transactions (stream)", "transaction streaming is outside the Port compatibility profile");
+    }
+    const result = await fetchTransactionPage(client.backend, query, base, {
+      includeFailed,
+      ...(client.options.networkPassphrase ? { networkPassphrase: client.options.networkPassphrase } : {}),
+    });
+    writeJson(response, 200, page(base, path, query, result.records, result.cursors));
     return;
   }
 

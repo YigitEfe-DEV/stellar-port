@@ -21,6 +21,7 @@ export function rootLinks(base: string): Record<string, Link> {
     payments: { href: `${base}/payments{?cursor,limit,order}`, templated: true },
     self: { href: `${base}/` },
     transaction: { href: `${base}/transactions/{hash}`, templated: true },
+    transactions: { href: `${base}/transactions{?cursor,limit,order}`, templated: true },
     port_capabilities: { href: `${base}/port/capabilities` },
   };
 }

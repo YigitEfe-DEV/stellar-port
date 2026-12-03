@@ -84,3 +84,15 @@ export function rejectUnsupportedPaymentParams(params: URLSearchParams): void {
     throw badRequest("join", "join is not supported by Port");
   }
 }
+
+/** `include_failed` and `join` of `GET /transactions`: a boolean, and no join. */
+export function parseTransactionListParams(params: URLSearchParams): { includeFailed: boolean } {
+  const includeFailed = params.get("include_failed") ?? "";
+  if (includeFailed !== "" && includeFailed !== "true" && includeFailed !== "false") {
+    throw badRequest("include_failed", "unparseable value");
+  }
+  if ((params.get("join") ?? "") !== "") {
+    throw badRequest("join", "join is not supported by Port");
+  }
+  return { includeFailed: includeFailed === "true" };
+}

@@ -1,8 +1,10 @@
 import { encodeMuxedAccountToAddress, FeeBumpTransaction, SignerKey, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Link } from "./hal.js";
+import { beforeHistory } from "./errors.js";
+import type { PageQuery } from "./query.js";
 import { closeTimeOf } from "./root.js";
-import { UpstreamError, type RpcTransaction } from "./rpc.js";
-import { encodeToid } from "./toid.js";
+import { classifyUpstreamError, UpstreamError, type RpcBackend, type RpcTransaction } from "./rpc.js";
+import { decodeToid, encodeToid, parseToid } from "./toid.js";
 
 /**
  * Horizon transaction records from getTransaction / getTransactions (D15).
@@ -240,4 +242,142 @@ export function transactionRecord(tx: RpcTransaction, base: string, networkPassp
     if (error instanceof UpstreamError) throw error;
     throw new UpstreamError("malformed", "getTransaction", "undecodable transaction XDR: " + (error instanceof Error ? error.message : String(error)), { cause: error });
   }
+}
+
+/** getTransactions returns at most this many transactions per call (verified on RPC 30.0.1). */
+const GET_TRANSACTIONS_MAX = 200;
+
+export interface TransactionPageOptions {
+  readonly includeFailed?: boolean;
+  readonly networkPassphrase?: string;
+  /** getTransactions calls per page. When it runs out the page ends early with `next` at the scan position. Default 20. */
+  readonly maxCalls?: number;
+}
+
+type ListedTransaction = RpcTransaction & { txHash: string; ledger: number; applicationOrder: number };
+
+const toidOf = (tx: { ledger: number; applicationOrder: number }) =>
+  encodeToid({ ledger: tx.ledger, transactionOrder: tx.applicationOrder, operationOrder: 0 });
+
+/**
+ * `GET /transactions`: Horizon paging over getTransactions. The paging token
+ * is the transaction TOID `(ledger, applicationOrder, 0)`; `cursor` is
+ * exclusive and, being a TOID, is also a valid getTransactions cursor
+ * (verified: RPC returns transactions whose TOID is above the cursor).
+ * Ascending pages follow RPC cursors; descending pages scan ledger windows
+ * backwards (1 ledger first, doubling) because getTransactions has no order.
+ * Failed transactions are skipped unless `include_failed`. A cursor below the
+ * RPC window, or a descending page with nothing left inside it, is a 410.
+ */
+export async function fetchTransactionPage(
+  backend: RpcBackend,
+  query: PageQuery,
+  base: string,
+  options: TransactionPageOptions = {},
+): Promise<{ records: HorizonTransactionRecord[]; cursors: { self: string; next: string; prev: string } }> {
+  const health = await backend.getHealth();
+  const keep = (tx: ListedTransaction) => options.includeFailed === true || tx.status === "SUCCESS";
+  let budget = options.maxCalls ?? 20;
+  const call = async (request: { startLedger?: number; cursor?: string; limit: number }) => {
+    budget--;
+    try {
+      return await backend.getTransactions(request);
+    } catch (error) {
+      const upstream = classifyUpstreamError("getTransactions", error);
+      if (upstream.kind === "pruned") throw beforeHistory(upstream.oldestLedger ?? health.oldestLedger);
+      throw upstream;
+    }
+  };
+  const bound = query.cursor === "" || query.cursor === "now" ? undefined : parseToid(query.cursor);
+  if (bound !== undefined && decodeToid(bound).ledger < health.oldestLedger) {
+    throw beforeHistory(health.oldestLedger);
+  }
+  const selfCursor =
+    query.cursor === "now" ? encodeToid({ ledger: health.latestLedger + 1, transactionOrder: 0, operationOrder: 0 }).toString() : query.cursor;
+
+  const picked: ListedTransaction[] = [];
+  let scan: string | undefined; // exclusive cursor where an early-ended page stopped
+
+  if (query.order === "asc") {
+    if (query.cursor === "now" || (bound !== undefined && decodeToid(bound).ledger > health.latestLedger)) {
+      return { records: [], cursors: { self: selfCursor, next: selfCursor, prev: selfCursor } };
+    }
+    let request: { startLedger?: number; cursor?: string; limit: number } =
+      bound === undefined ? { startLedger: health.oldestLedger, limit: GET_TRANSACTIONS_MAX } : { cursor: bound.toString(), limit: GET_TRANSACTIONS_MAX };
+    for (;;) {
+      if (budget <= 0) {
+        scan = request.cursor ?? selfCursor;
+        break;
+      }
+      const page = await call(request);
+      for (const tx of page.transactions as ListedTransaction[]) {
+        if (keep(tx)) picked.push(tx);
+        if (picked.length === query.limit) break;
+      }
+      if (picked.length === query.limit || page.transactions.length < request.limit) break;
+      const last = page.transactions.at(-1) as ListedTransaction;
+      request = { cursor: toidOf(last).toString(), limit: GET_TRANSACTIONS_MAX };
+    }
+  } else {
+    let endLedger = bound === undefined ? health.latestLedger : Math.min(health.latestLedger, decodeToid(bound).ledger);
+    let below = bound; // exclusive upper TOID
+    let width = 1;
+    while (picked.length < query.limit && endLedger >= health.oldestLedger) {
+      if (budget <= 0) {
+        scan = (below ?? encodeToid({ ledger: endLedger + 1, transactionOrder: 0, operationOrder: 0 })).toString();
+        break;
+      }
+      const startLedger = Math.max(health.oldestLedger, endLedger - width + 1);
+      const window: ListedTransaction[] = [];
+      let truncated = false;
+      let request: { startLedger?: number; cursor?: string; limit: number } = { startLedger, limit: GET_TRANSACTIONS_MAX };
+      for (;;) {
+        const page = await call(request);
+        const txs = page.transactions as ListedTransaction[];
+        let done = txs.length < request.limit;
+        for (const tx of txs) {
+          if (tx.ledger > endLedger || (below !== undefined && toidOf(tx) >= below)) {
+            done = true;
+            break;
+          }
+          window.push(tx);
+        }
+        if (done) break;
+        if (budget <= 0) {
+          // The newest part of this window is unread: stop before it, never skip it.
+          truncated = true;
+          break;
+        }
+        request = { cursor: toidOf(txs.at(-1)!).toString(), limit: GET_TRANSACTIONS_MAX };
+      }
+      if (truncated) {
+        scan = (below ?? encodeToid({ ledger: endLedger + 1, transactionOrder: 0, operationOrder: 0 })).toString();
+        break;
+      }
+      for (const tx of window.filter(keep).reverse()) {
+        if (picked.length === query.limit) break;
+        picked.push(tx);
+      }
+      below = encodeToid({ ledger: startLedger, transactionOrder: 0, operationOrder: 0 });
+      endLedger = startLedger - 1;
+      width = Math.min(width * 2, 64);
+    }
+    if (picked.length === 0 && bound !== undefined && scan === undefined) {
+      // Everything before the cursor that RPC retains was read and nothing qualified:
+      // older transactions may exist outside the window.
+      throw beforeHistory(health.oldestLedger);
+    }
+  }
+
+  const records = picked.map((tx) => transactionRecord(tx, base, options.networkPassphrase));
+  const head = records[0];
+  const tail = records.at(-1);
+  return {
+    records,
+    cursors: {
+      self: selfCursor,
+      next: scan ?? tail?.paging_token ?? selfCursor,
+      prev: head?.paging_token ?? selfCursor,
+    },
+  };
 }

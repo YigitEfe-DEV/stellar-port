@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Account, Asset, Keypair, Memo, MuxedAccount, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { sdkRpcBackend, type RpcTransaction } from "../src/rpc.js";
+import { sdkRpcBackend, type RpcBackend, type RpcTransaction } from "../src/rpc.js";
 import { createPortServer, PortClient } from "../src/server.js";
 import { transactionRecord } from "../src/transactions.js";
 import { answer, sdkServer } from "./support/sdk-server.js";
@@ -179,5 +179,118 @@ describe("GET /transactions/{hash}", () => {
     const res = await fetch(url + "/transactions/" + "ab".repeat(32));
     expect(res.status).toBe(503);
     expect((await res.json()).extras).toEqual({ upstream_method: "getTransaction", reason: "malformed" });
+  });
+});
+
+describe("GET /transactions", () => {
+  const LISTED = load("rpc/getTransactions_anchor").body.result.transactions as Array<RpcTransaction & { ledger: number; applicationOrder: number; txHash: string }>;
+  const toid = (t: { ledger: number; applicationOrder: number }) => (BigInt(t.ledger) << 32n) | (BigInt(t.applicationOrder) << 12n);
+  const LEDGER = 6028204;
+
+  /** getTransactions over the 20 captured transactions of ledger 6028204: exclusive TOID cursor or startLedger. */
+  function listBackend(calls: unknown[] = []): RpcBackend {
+    return {
+      getHealth: async () => ({ oldestLedger: LEDGER, latestLedger: LEDGER }),
+      getTransactions: async (request: { startLedger?: number; cursor?: string; limit: number }) => {
+        calls.push(request);
+        const after = request.cursor !== undefined ? BigInt(request.cursor) : (BigInt(request.startLedger!) << 32n) - 1n;
+        const transactions = LISTED.filter((t) => toid(t) > after).slice(0, request.limit);
+        return { transactions, cursor: transactions.length > 0 ? (toid(transactions.at(-1)!) + 1n).toString() : (request.cursor ?? "") };
+      },
+    } as unknown as RpcBackend;
+  }
+
+  let close: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+  });
+  async function serve(backend: RpcBackend) {
+    const http = createPortServer(new PortClient(backend, { networkPassphrase: Networks.TESTNET }), { publicBaseUrl: HORIZON });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    close = () => new Promise((resolve) => http.close(() => resolve()));
+    return "http://127.0.0.1:" + (http.address() as AddressInfo).port;
+  }
+  const get = async (url: string) => {
+    const res = await fetch(url);
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("reproduces the records and paging cursors of horizon/transactions_in_ledger", async () => {
+    const url = await serve(listBackend());
+    const { status, body } = await get(url + "/transactions?limit=10");
+    expect(status).toBe(200);
+    const horizon = load("horizon/transactions_in_ledger").body;
+    const records = body._embedded.records.map(actual);
+    expect(JSON.stringify(records)).toBe(JSON.stringify(horizon._embedded.records.map(expected)));
+    const cursorOf = (href: string) => new URL(href).searchParams.get("cursor");
+    expect(cursorOf(body._links.next.href)).toBe(cursorOf(horizon._links.next.href));
+    expect(cursorOf(body._links.prev.href)).toBe(cursorOf(horizon._links.prev.href));
+    expect(body._links.next.href).toBe(`${HORIZON}/transactions?cursor=25890939033665536&limit=10&order=asc`);
+  });
+
+  it("includes failed transactions only with include_failed=true", async () => {
+    const url = await serve(listBackend());
+    const failedToo = await get(url + "/transactions?limit=3&include_failed=true");
+    expect(failedToo.body._embedded.records.map((r: { successful: boolean }) => r.successful)).toEqual([true, false, true]);
+    const successfulOnly = await get(url + "/transactions?limit=3");
+    expect(successfulOnly.body._embedded.records.every((r: { successful: boolean }) => r.successful)).toBe(true);
+  });
+
+  it("pages descending from the latest ledger and follows next without gaps or repeats", async () => {
+    const url = await serve(listBackend());
+    const seen: string[] = [];
+    let next = url + "/transactions?order=desc&limit=7&include_failed=true";
+    for (let i = 0; i < 3; i++) {
+      const { status, body } = await get(next);
+      expect(status).toBe(200);
+      seen.push(...body._embedded.records.map((r: { paging_token: string }) => r.paging_token));
+      // Page links carry cursor/limit/order only (Horizon's layout); the filter is re-added.
+      next = body._links.next.href.replace(HORIZON, url) + "&include_failed=true";
+    }
+    expect(seen.map((s) => Number(BigInt(s) >> 12n & 0xfffffn))).toEqual(LISTED.map((t) => t.applicationOrder).reverse());
+    // Nothing older than the first transaction inside the window: explicit 410, not an empty page.
+    const beyond = await get(next);
+    expect(beyond.status).toBe(410);
+  });
+
+  it("answers 410 for a cursor below the RPC window", async () => {
+    const url = await serve(listBackend());
+    const res = await get(url + "/transactions?cursor=" + ((BigInt(LEDGER - 1) << 32n).toString()));
+    expect(res.status).toBe(410);
+    expect(res.body.type).toBe("https://stellar.org/horizon-errors/before_history");
+  });
+
+  it("ends an ascending page early at the call budget with next at the scan position", async () => {
+    const { fetchTransactionPage } = await import("../src/transactions.js");
+    const { parsePageQuery } = await import("../src/query.js");
+    // The 20 captured transactions copied into 15 ledgers: 300 transactions, more than one call.
+    const many = Array.from({ length: 15 }, (_, i) => LISTED.map((t) => ({ ...t, ledger: LEDGER + i }))).flat();
+    const calls: unknown[] = [];
+    const backend = {
+      getHealth: async () => ({ oldestLedger: LEDGER, latestLedger: LEDGER + 14 }),
+      getTransactions: async (request: { startLedger?: number; cursor?: string; limit: number }) => {
+        calls.push(request);
+        const after = request.cursor !== undefined ? BigInt(request.cursor) : (BigInt(request.startLedger!) << 32n) - 1n;
+        const transactions = many.filter((t) => toid(t) > after).slice(0, request.limit);
+        return { transactions, cursor: (toid(transactions.at(-1)!) + 1n).toString() };
+      },
+    } as unknown as RpcBackend;
+    const query = parsePageQuery(new URLSearchParams("limit=200"));
+    const page = await fetchTransactionPage(backend, query, HORIZON, { maxCalls: 1 });
+    expect(calls).toHaveLength(1);
+    expect(page.records).toHaveLength(180); // 200 scanned, 2 failed per 20
+    const scanned = toid(many[199]!).toString();
+    expect(page.cursors.next).toBe(scanned);
+    const rest = await fetchTransactionPage(backend, parsePageQuery(new URLSearchParams("limit=200&cursor=" + scanned)), HORIZON);
+    expect(page.records.length + rest.records.length).toBe(270);
+    expect(rest.records[0]!.paging_token).toBe(toid(many[200]!).toString());
+  });
+
+  it("rejects unparseable include_failed, join, and streaming", async () => {
+    const url = await serve(listBackend());
+    expect((await get(url + "/transactions?include_failed=yes")).status).toBe(400);
+    expect((await get(url + "/transactions?join=transactions")).status).toBe(400);
+    expect((await fetch(url + "/transactions", { headers: { accept: "text/event-stream" } })).status).toBe(501);
   });
 });

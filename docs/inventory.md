@@ -327,3 +327,20 @@ descending page stops at the window start and its `next` gives the 410.
 Cost: every record decodes the full `LedgerCloseMeta` (~700 KB per testnet
 ledger), about 30 ms; a 200-ledger page takes several seconds. Counts could
 be cached per ledger (immutable) later.
+
+## Roadmap week 04 status (2026-12-03, workstream 1): transaction list
+
+`GET /transactions` pages `getTransactions` (raw). Paging token and cursor =
+transaction TOID `(ledger, applicationOrder, 0)`, also a valid exclusive RPC
+cursor. Ascending: from `oldestLedger` (no cursor) or the cursor, 200 per
+call, an under-full RPC batch is the end. Descending: windows of 1, 2, 4 …
+64 ledgers below the cursor, read ascending and reversed; a window cut by
+the call budget is dropped and `next` points at its upper bound, so nothing
+is skipped. `include_failed=true` keeps failed transactions (default: only
+successful, as Horizon). Evidence: `transactions.test.ts` against
+`rpc/getTransactions_anchor` + `horizon/transactions_in_ledger` (10 records,
+cursors). Records list `fee_meta_xdr` as unavailable, as the single lookup.
+
+Assumptions to verify live: getTransactions returns an under-full batch only
+at the latest ledger (no sparse batches); Horizon's page links for
+`include_failed=true` (Port's links carry cursor/limit/order only).
