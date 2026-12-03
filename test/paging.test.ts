@@ -15,7 +15,8 @@ const q = (over: Partial<PageQuery> = {}): PageQuery => ({ cursor: "", limit: 10
 
 /**
  * 12 payments spread over 150 000 ledgers, with one multi-operation
- * transaction and one contract transfer that must never appear.
+ * transaction and one custom-token (SEP-41, non-SAC) contract transfer that
+ * must never appear.
  */
 function seeded(): { rpc: FakeRpc; ids: string[] } {
   const rpc = new FakeRpc(1_000, 151_000);

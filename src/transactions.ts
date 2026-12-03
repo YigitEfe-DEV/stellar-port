@@ -49,7 +49,7 @@ export interface HorizonTransactionRecord {
 }
 
 type Bytes = { value: Uint8Array };
-type Muxed = { type: string; ed25519?: Bytes; med25519?: { id: bigint; ed25519: Bytes } };
+export type Muxed = { type: string; ed25519?: Bytes; med25519?: { id: bigint; ed25519: Bytes } };
 type Decorated = { signature: Bytes };
 type TimeBounds = { minTime: bigint; maxTime: bigint } | null;
 interface InnerTx {
@@ -72,6 +72,10 @@ interface PreconditionsV2 {
 }
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+
+export function muxedAccount(muxed: Muxed): { account: string; muxed?: string; muxedId?: string } {
+  return account(muxed);
+}
 
 function account(muxed: Muxed): { account: string; muxed?: string; muxedId?: string } {
   if (muxed.type === "keyTypeMuxedEd25519" && muxed.med25519) {

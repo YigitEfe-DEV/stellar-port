@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Asset, Keypair, xdr } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Networks, xdr } from "@stellar/stellar-sdk";
 import type { LedgerEntryResult, RpcBackend } from "../src/rpc.js";
 import { PortError } from "../src/errors.js";
 import { PortClient } from "../src/server.js";
@@ -72,6 +72,7 @@ function backend(entries: xdr.LedgerEntryData[], calls: unknown[] = []): RpcBack
     },
     getAccountEntry: async () => null,
     getHealth: async () => ({ latestLedger: 1000, oldestLedger: 1 }),
+    getNetwork: async () => ({ passphrase: Networks.TESTNET, protocolVersion: 30 }),
     getEvents: async (request) => {
       calls.push({ method: "getEvents", request });
       return { events: [], cursor: "", latestLedger: 1000, oldestLedger: 1 };
@@ -159,24 +160,35 @@ describe("accounts().accountId", () => {
 
 describe("payments().page", () => {
   const query = { cursor: "", limit: 10, order: "asc" as const };
-  it("asks RPC for CAP-67 transfer contract events, not system events (D2)", async () => {
+  // W06: Horizon /payments also lists operations whose only asset event is a
+  // CAP-67 mint/burn/clawback (horizon/payments_ledger_6052999, 2026-12-03:
+  // a payment sent by its issuer emits `mint`).
+  it("asks RPC for CAP-67 asset contract events, not system events (D2, W06)", async () => {
     const calls: Array<{ method: string; request?: { filters: Array<{ type?: string; topics?: string[][] }> } }> = [];
     const client = new PortClient(backend([], calls));
     await client.payments().page(query);
     const request = calls.find((c) => c.method === "getEvents")?.request;
+    const sym = (s: string) => xdr.ScVal.scvSymbol(s).toXDR("base64");
     expect(request?.filters).toEqual([
-      { type: "contract", topics: [[xdr.ScVal.scvSymbol("transfer").toXDR("base64"), "**"]] },
+      { type: "contract", topics: [[sym("transfer"), "**"], [sym("mint"), "**"], [sym("burn"), "**"], [sym("clawback"), "**"]] },
     ]);
   });
 
-  it("filters on the account in RPC, as sender or recipient (D2)", async () => {
+  it("filters on the account in RPC, as sender, recipient, minted-to, burned- or clawed-back-from (D2, W06)", async () => {
     const calls: Array<{ method: string; request?: { filters: Array<{ topics?: string[][] }> } }> = [];
     const client = new PortClient(backend([], calls));
     await client.payments().page(query, ACCOUNT.publicKey());
     const filters = calls.find((c) => c.method === "getEvents")?.request?.filters ?? [];
-    expect(filters).toHaveLength(2);
-    expect(filters[0]?.topics?.[0]?.[2]).toBe("*");
-    expect(filters[1]?.topics?.[0]?.[1]).toBe("*");
-    expect(filters[0]?.topics?.[0]?.[1]).toBe(filters[1]?.topics?.[0]?.[2]);
+    expect(filters).toHaveLength(1);
+    const topics = filters[0]?.topics ?? [];
+    const address = topics[0]?.[1];
+    const sym = (s: string) => xdr.ScVal.scvSymbol(s).toXDR("base64");
+    expect(topics).toEqual([
+      [sym("transfer"), address, "*", "*"],
+      [sym("transfer"), "*", address, "*"],
+      [sym("mint"), address, "*"],
+      [sym("burn"), address, "*"],
+      [sym("clawback"), address, "*"],
+    ]);
   });
 });

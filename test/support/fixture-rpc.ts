@@ -88,7 +88,7 @@ export class FixtureRpc implements RpcBackend {
     const out: RpcEvent[] = [];
     for (const e of this.events) {
       const after = e.toid > afterToid || (e.toid === afterToid && e.index > afterIndex);
-      if (!after || e.ledger < from || e.ledger >= to || !matches(e, request.filters)) continue;
+      if (!after || e.ledger < from || e.ledger >= to || !matchesFilters(e, request.filters)) continue;
       const { toid: _t, index: _i, ...event } = e;
       out.push(event);
       if (out.length === limit) return { events: out, cursor: e.id, ...this.health };
@@ -145,7 +145,7 @@ export class FixtureRpc implements RpcBackend {
   }
 }
 
-function matches(event: RpcEvent, filters: ReadonlyArray<EventFilter>): boolean {
+export function matchesFilters(event: RpcEvent, filters: ReadonlyArray<EventFilter>): boolean {
   if (filters.length === 0) return true;
   const topic = (event.topic ?? []).map((t) => t.toXDR("base64"));
   return filters.some((f) => {

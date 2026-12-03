@@ -58,6 +58,8 @@ export const HORIZON_OPERATION_TYPES: Readonly<Record<string, number>> = {
   clawback: 19,
   clawback_claimable_balance: 20,
   set_ledger_key: 21,
+  // Soroban operation codes, from horizon/payments_ledger_* (2026-12-03): `type_i` 24.
+  invoke_host_function: 24,
 };
 
 /** The CAP-67 asset event kinds. Only `transfer` can become a classic payment. */
@@ -90,7 +92,7 @@ export function addressOf(value: xdr.ScVal | undefined): string | undefined {
 }
 
 /** The text of a string value. */
-function stringOf(value: xdr.ScVal | undefined): string | undefined {
+export function stringOf(value: xdr.ScVal | undefined): string | undefined {
   if (!value || value.type !== "scvString") {
     return undefined;
   }
