@@ -9,9 +9,9 @@ NodeNext), Node >= 20.10, npm, vitest. Extracted from stellar-forge
 
 - `npm ci` - install (lockfile is authoritative)
 - `npm run build` - `tsc -b`, emits `dist/`
-- `npm test` - vitest, offline, ~10 s, 16 files / 126 tests at extraction
+- `npm test` - vitest, offline, 33 files / 284 tests (2026-12-03)
 - `npm run check` - typecheck + tests; run before every commit
-- `npm run typecheck:tests` - test files; 20 known pre-existing errors, not a gate yet
+- `npm run typecheck:tests` - test files; 7 known errors, not a gate yet
 - `npm run capture-fixtures` - live read-only testnet capture (network needed)
 
 ## Layout

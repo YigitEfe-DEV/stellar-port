@@ -128,7 +128,7 @@ describe("GET /ledgers/{sequence} and GET /ledgers over HTTP", () => {
     const url = await serve(backend);
     const res = await fetch(url + "/ledgers/6028204");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(load("horizon/ledger_anchor").body);
+    expect((await res.json()) as any).toEqual(load("horizon/ledger_anchor").body);
     expect(requests).toEqual([load("rpc/getLedgers_anchor").request.params]);
   });
 
@@ -146,7 +146,7 @@ describe("GET /ledgers/{sequence} and GET /ledgers over HTTP", () => {
     const url = await serve(ledgerBackend(1_000, 2_000));
     const res = await fetch(url + "/ledgers?order=desc&limit=2");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = ((await res.json()) as any);
     expect(body._embedded.records.map((r: { sequence: number }) => r.sequence)).toEqual([2_000, 1_999]);
     expect(body._links.next.href).toBe(`${HORIZON}/ledgers?cursor=${(1_999n << 32n).toString()}&limit=2&order=desc`);
     const stream = await fetch(url + "/ledgers", { headers: { accept: "text/event-stream" } });
@@ -157,6 +157,6 @@ describe("GET /ledgers/{sequence} and GET /ledgers over HTTP", () => {
     const url = await serve({ getHealth: async () => ({ oldestLedger: 1, latestLedger: 2 }) } as unknown as RpcBackend);
     const res = await fetch(url + "/ledgers/1");
     expect(res.status).toBe(503);
-    expect((await res.json()).extras).toEqual({ upstream_method: "getLedgers", reason: "method_unavailable" });
+    expect(((await res.json()) as any).extras).toEqual({ upstream_method: "getLedgers", reason: "method_unavailable" });
   });
 });

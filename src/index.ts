@@ -32,3 +32,5 @@ export * from "./accounts/horizon-provider.js";
 export * from "./accounts/meta-index.js";
 export * from "./server.js";
 export * from "./codemod/index.js";
+export * from "./observability/index.js";
+export type * from "./contracts.js";

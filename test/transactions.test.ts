@@ -152,14 +152,14 @@ describe("GET /transactions/{hash}", () => {
     const hash = "669098b5798a0c9713ce69813fff67b4a0ec0e34489bc3ac2381d16a20bbd411";
     const res = await fetch(url + "/transactions/" + hash);
     expect(res.status).toBe(200);
-    expect(actual(await res.json())).toEqual(expected(load("horizon/transaction_anchor").body));
+    expect(actual((await res.json()) as any)).toEqual(expected(load("horizon/transaction_anchor").body));
   });
 
   it("answers 404 with the searched RPC window for an unknown hash (fixture getTransaction_not_found)", async () => {
     const url = await serve(sdkServer({ getTransaction: () => answer("getTransaction_not_found") }));
     const res = await fetch(url + "/transactions/" + "0".repeat(64));
     expect(res.status).toBe(404);
-    const body = await res.json();
+    const body = ((await res.json()) as any);
     const horizon = load("horizon/error_tx_not_found").body;
     expect({ ...body, extras: undefined }).toEqual({ ...horizon, extras: undefined });
     expect(body.extras).toMatchObject({ oldest_ledger: "5907249", latest_ledger: "6028208" });
@@ -178,7 +178,7 @@ describe("GET /transactions/{hash}", () => {
     );
     const res = await fetch(url + "/transactions/" + "ab".repeat(32));
     expect(res.status).toBe(503);
-    expect((await res.json()).extras).toEqual({ upstream_method: "getTransaction", reason: "malformed" });
+    expect(((await res.json()) as any).extras).toEqual({ upstream_method: "getTransaction", reason: "malformed" });
   });
 });
 
@@ -213,7 +213,7 @@ describe("GET /transactions", () => {
   }
   const get = async (url: string) => {
     const res = await fetch(url);
-    return { status: res.status, body: await res.json() };
+    return { status: res.status, body: ((await res.json()) as any) };
   };
 
   it("reproduces the records and paging cursors of horizon/transactions_in_ledger", async () => {

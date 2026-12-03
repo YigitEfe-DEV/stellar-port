@@ -93,7 +93,7 @@ describe("GET / and GET /port/capabilities", () => {
     const url = await serve(sdkServer(), Networks.TESTNET);
     const res = await fetch(url + "/");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = ((await res.json()) as any);
     const { _links, port_capabilities, ...fields } = body;
     expect(fields).toEqual({
       horizon_version: "port-0.1.0",
@@ -115,7 +115,7 @@ describe("GET / and GET /port/capabilities", () => {
 
   it("uses the node's real passphrase, not the configured one", async () => {
     const url = await serve(sdkServer(), Networks.PUBLIC);
-    const body = await (await fetch(url + "/")).json();
+    const body = (await (await fetch(url + "/")).json()) as any;
     expect(body.network_passphrase).toBe(Networks.TESTNET);
     expect(body.port_capabilities.network_matches_config).toBe(false);
   });
@@ -125,7 +125,7 @@ describe("GET / and GET /port/capabilities", () => {
     const res = await fetch(url + "/port/capabilities");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    const body = await res.json();
+    const body = ((await res.json()) as any);
     expect(body.schema).toBe("stellar-port/capabilities@1");
     expect(body.network.matchesConfig).toBe(true);
     expect(body.ledgers).toEqual({ oldest: 5907248, latest: 6028207 });

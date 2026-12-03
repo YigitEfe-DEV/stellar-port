@@ -8,6 +8,7 @@ import { ledgerMetaIndex } from "./accounts/meta-index.js";
 import type { AccountDataProvider } from "./accounts/provider.js";
 import { createPortServer, PortClient } from "./server.js";
 import { sdkRpcBackend } from "./rpc.js";
+import { createPrometheusMetrics } from "./observability/index.js";
 import { startupNetworkCheck } from "./capabilities.js";
 import { registerMigrationCommands } from "./migration/cli.js";
 
@@ -26,6 +27,7 @@ program
   .option("--network <passphrase>", "the network passphrase of the node; Port refuses to start if the node serves another")
   .option("--rpc-timeout <ms>", "timeout of one RPC call, in milliseconds (0: none)", (value: string) => Number.parseInt(value, 10), 10_000)
   .option("--rpc-retries <n>", "extra attempts for a read call that timed out or found the node unavailable", (value: string) => Number.parseInt(value, 10), 2)
+  .option("--no-metrics", "do not collect metrics or serve GET /metrics")
   .option(
     "--trustline-asset <CODE:ISSUER...>",
     "an asset whose trustline is looked up for every account (RPC cannot list trustlines)",
@@ -56,6 +58,7 @@ program
       metaIndexStart?: number;
       rpcTimeout: number;
       rpcRetries: number;
+      metrics: boolean;
     }) => {
       if (options.incompleteAccounts !== "mark" && options.incompleteAccounts !== "error") {
         throw new Error("--incomplete-accounts must be mark or error");
@@ -85,6 +88,7 @@ program
         trustlineAssets: options.trustlineAsset ?? [],
         accountDataProviders: providers,
         incompleteAccounts: options.incompleteAccounts,
+        ...(options.metrics ? { metrics: createPrometheusMetrics() } : {}),
       });
       const http = createPortServer(client, {
         ...(options.network ? { networkPassphrase: options.network } : {}),

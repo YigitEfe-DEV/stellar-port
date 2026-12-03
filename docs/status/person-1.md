@@ -15,15 +15,30 @@ Roadmap: `stellar-port-roadmap-kisi-1.md`. Note: the repository's own
 | W03 | `unsupported_endpoint`, `upstream_unavailable` problems | done | `src/errors.ts`, `src/server.ts` `outOfProfileRoute`; `errors.test.ts` ("answers %s with a documented 501, never an empty page", "refuses every write: Port is read only", "answers 503 when the RPC node is down", "maps an unclassified transport error, a pruned range and an RPC error", "fails a payment page whose transaction cannot be read instead of returning it short") |
 | W03 | Stream errors surface (D17) | done | `src/sse.ts`; `errors.test.ts` ("ends the SSE stream with an error frame when the cursor is pruned upstream", "answers 410 before opening a stream from a cursor below the RPC window", "retries transient failures a bounded number of times, then fails", "recovers from a transient failure and keeps streaming"). Reconnect/backfill stays W09 |
 | W03 | JSON Schema / OpenAPI, profile manifest | open | |
-| — | `PortMetrics` wiring (`PortOptions.metrics`, `GET /metrics`) | done | `src/metrics.ts`; `metrics.test.ts` ("serves render() at /metrics in the Prometheus text format", "answers 404 at /metrics without metrics", "reports requests by route template, never the raw path", "reports every RPC call by method and outcome", "labels a timed-out call `timeout` and another failure `error`", "keeps serving when a metrics hook throws"). Implementation of `PortMetrics` is Person 3's; CLI does not pass one yet |
+| — | `PortMetrics` wiring (`PortOptions.metrics`, `GET /metrics`) | done | `src/metrics.ts`; `metrics.test.ts` ("serves render() at /metrics in the Prometheus text format", "answers 404 at /metrics without metrics", "reports requests by route template, never the raw path", "reports every RPC call by method and outcome", "labels a timed-out call `timeout` and another failure `error`", "keeps serving when a metrics hook throws"). CLI passes `createPrometheusMetrics()` by default (`--no-metrics` to disable); live check 2026-12-03 below |
 | W04 | `GET /transactions/{hash}` as Horizon record (D15) | done | `src/transactions.ts`; `transactions.test.ts` ("reproduces horizon/transaction_anchor from rpc/getTransaction_anchor, field by field and in order", "reproduces the ten successful records of horizon/transactions_in_ledger from rpc/getTransactions_anchor", "answers 404 with the searched RPC window for an unknown hash…", "answers 503 when RPC returns XDR it cannot decode"). `fee_meta_xdr` unavailable (not in getTransaction); fee bump, muxed, memos, V2 preconditions synthetic only |
 | W04 | `GET /ledgers/{seq}`, `GET /ledgers` | done | `src/ledgers.ts`; `ledgers.test.ts` ("reproduces horizon/ledger_anchor from rpc/getLedgers_anchor byte for byte, links included", "reproduces the links and records of horizon/ledgers_page_asc", "pages descending from the latest ledger and continues from next", "answers 410 for a cursor below the RPC window, in both orders, never an empty page", "answers 410 below the RPC window and 404 above the latest ledger"). Only one real ledger in fixtures; neighbours synthetic. Ledger streaming 501 |
 | W04 | `GET /transactions` list | partial | `src/transactions.ts` `fetchTransactionPage`; `transactions.test.ts` ("reproduces the records and paging cursors of horizon/transactions_in_ledger", "includes failed transactions only with include_failed=true", "pages descending from the latest ledger and follows next without gaps or repeats", "answers 410 for a cursor below the RPC window", "ends an ascending page early at the call budget with next at the scan position"). Open: `/accounts/{id}/transactions`, `/ledgers/{seq}/transactions` (501), whether Horizon keeps `include_failed` in page links (not captured) |
 | W04 | Transaction lookup batching (`getTransactions`) | done | `batching.test.ts`, inventory "Week 04" |
 | W05 | Account snapshot, providers, completeness | done | ADR-003, `account-*.test.ts`, live parity 6 accounts |
-| W06 | CAP-67 normalization beyond `payment` (create_account, path payments, mint/burn/clawback feed) | open | |
+| W06 | CAP-67 normalization beyond `payment` (create_account, path payments, mint/burn/clawback feed) | open | **Next.** Live 2026-12-03: horizon-testnet `/payments?order=desc&limit=10` returned 10 `invoke_host_function` records; Port returned only `payment` records (0 overlap). SAC transfers and other payment-like operations are missing from `/payments` |
 | W07 | Durable event store (PostgreSQL), backfill | open | |
 | W08 | Payments REST + extended `/port/movements` | partial | payments done; movements open |
 | W09–W10 | SSE engine: heartbeat, Last-Event-ID, backpressure, fault injection | open | |
 | W11 | `POST /transactions` behind flag | open | |
 | W12–W16 | Shadow hooks, hardening, pilot, exit hooks, release | open | |
+
+## Live check against testnet (2026-12-03, integrated `main`)
+
+`stellar-port serve --rpc https://soroban-testnet.stellar.org` (RPC 30.0.1),
+compared with horizon-testnet using `stellar-port parity`:
+
+| Request | Result |
+| --- | --- |
+| `GET /ledgers/6052591` | equivalent (whole body) |
+| `GET /transactions/{hash}` | only `/fee_meta_xdr` differs (not served by RPC `getTransaction`; listed in `unavailable_fields`) |
+| `GET /transactions?order=desc&limit=10` | records and links equal except `fee_meta_xdr` on each record |
+| `GET /payments?order=desc&limit=10` | not equivalent: Horizon lists `invoke_host_function` payments that Port skips (W06) |
+| `GET /`, `/port/capabilities`, `/metrics` | 200; manifest reports network match; metrics count requests by route template and RPC calls by method |
+| `GET /offers` | 501 `unsupported_endpoint` |
+| SSE `/payments?cursor=now` | streamed live `payment` events |

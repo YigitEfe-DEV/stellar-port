@@ -47,7 +47,7 @@ describe("unsupported_endpoint", () => {
     const res = await fetch(url + path);
     expect(res.status).toBe(501);
     expect(res.headers.get("content-type")).toBe("application/problem+json; charset=utf-8");
-    expect(await res.json()).toMatchObject({
+    expect((await res.json()) as any).toMatchObject({
       type: TYPE + "unsupported_endpoint",
       title: "Unsupported Endpoint",
       status: 501,
@@ -65,7 +65,7 @@ describe("unsupported_endpoint", () => {
     const url = await serve(new FakeRpc(1, 2));
     const res = await fetch(url + "/transactions", { method: "POST", body: "tx=AAAA" });
     expect(res.status).toBe(501);
-    expect((await res.json()).extras).toEqual({ endpoint: "POST /transactions", reason: "Port is read only" });
+    expect(((await res.json()) as any).extras).toEqual({ endpoint: "POST /transactions", reason: "Port is read only" });
   });
 });
 
@@ -78,7 +78,7 @@ describe("upstream_unavailable", () => {
     const url = await serve(rpc);
     const res = await fetch(url + "/");
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    expect((await res.json()) as any).toEqual({
       type: TYPE + "upstream_unavailable",
       title: "Upstream Unavailable",
       status: 503,
@@ -109,7 +109,7 @@ describe("upstream_unavailable", () => {
     const url = await serve(rpc);
     const res = await fetch(url + "/payments");
     expect(res.status).toBe(503);
-    expect((await res.json()).extras).toEqual({ upstream_method: "getTransaction", reason: "transaction_unavailable" });
+    expect(((await res.json()) as any).extras).toEqual({ upstream_method: "getTransaction", reason: "transaction_unavailable" });
   });
 });
 
@@ -133,7 +133,7 @@ describe("stream errors (D17)", () => {
     const cursor = encodeToid({ ledger: 999, transactionOrder: 1, operationOrder: 1 }).toString();
     const res = await fetch(url + "/payments?cursor=" + cursor, { headers: { accept: "text/event-stream" } });
     expect(res.status).toBe(410);
-    expect((await res.json()).type).toBe(TYPE + "before_history");
+    expect(((await res.json()) as any).type).toBe(TYPE + "before_history");
   });
 
   it("retries transient failures a bounded number of times, then fails", async () => {

@@ -29,7 +29,7 @@ async function serve(rpc: FakeRpc, publicBaseUrl = BASE + "/"): Promise<string> 
 
 async function get(url: string, headers: Record<string, string> = {}) {
   const response = await fetch(url, { headers });
-  return { status: response.status, type: response.headers.get("content-type"), body: await response.json() };
+  return { status: response.status, type: response.headers.get("content-type"), body: ((await response.json()) as any) };
 }
 
 function rpcWithPayments(n: number): FakeRpc {
