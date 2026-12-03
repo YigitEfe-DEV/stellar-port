@@ -6,9 +6,9 @@ For operators of a Port instance. Port is pre-alpha and read only.
 or a production incident. Calibrate them on pilot hardware (roadmap 1,
 week 13) and record the measurement next to each one.
 
-Metric names are those of `createPrometheusMetrics()` in `src/observability/`.
-They exist only once the runtime serves `GET /metrics`; until then, use logs
-and the probes below.
+Metric names are those of `createPrometheusMetrics()` in `src/observability/`,
+served at `GET /metrics` unless Port runs with `--no-metrics`. Logs are JSON
+lines on stderr (`--log-level`, configuration.md "Logs").
 
 ## Quick probes
 
@@ -23,10 +23,12 @@ are the oldest ledger RPC still holds, `history_latest_ledger` the newest.
 
 ## Upstream RPC down or slow
 
-**Symptoms.** `GET /` and most routes answer 500 `server_error` (Port does not
-yet map upstream failures to 503). The container healthcheck turns
-`unhealthy`. SSE streams stay open but send nothing: the stream loop retries
-`getEvents` every 2 s and does not tell the client.
+**Symptoms.** `GET /` and most routes answer 503 `upstream_unavailable`
+(`extras.upstream_method`, `extras.reason`). stderr shows `request failed`
+lines with `status` 503. The container healthcheck turns `unhealthy`. Open
+SSE streams tolerate 5 transient failures in a row (2 s apart), then end with
+an `event: error` frame and a `payment stream failed` log line; clients
+reconnect from their last id.
 
 **Check.**
 
@@ -88,7 +90,8 @@ used.
 2. Meta index just started? It only knows subentries touched since
    `--meta-index-start` (or the retention edge) and lives in memory, so a
    restart empties it.
-3. Meta index loop errors appear on stderr as `meta index: <message>`.
+3. Meta index loop errors appear on stderr as JSON lines with
+   `"msg":"meta index ingest failed"` and the error in `error`.
 
 **Act.** For a pilot, run `--account-keys-horizon` plus
 `--account-keys-meta-index` (ADR-003 recommendation). For financial clients
@@ -101,15 +104,57 @@ counter (not available).
 
 ## SSE streams drop
 
-**Symptoms.** Clients reconnect every 60 to 100 s; proxy logs show idle
-timeouts.
+**Symptoms.** Clients reconnect at a fixed interval (60 to 100 s is typical);
+proxy logs show idle timeouts.
 
-**Cause.** Port sends no heartbeat yet. A quiet stream sends no bytes and the
-proxy closes it.
+**Check.**
 
-**Act.** Raise proxy idle and read timeouts and turn off buffering
+1. `curl -sN -H 'Accept: text/event-stream' 'http://127.0.0.1:3000/payments?cursor=now'`
+   directly on the Port host must print `: keepalive` every
+   `--sse-heartbeat` seconds (default 15). Through the proxy it must too;
+   if it does not, the proxy buffers.
+2. Was the heartbeat turned off (`--sse-heartbeat 0`) or set above the proxy
+   idle timeout?
+
+**Act.** Keep `--sse-heartbeat` below the shortest idle timeout on the path
+(Cloudflare 100 s, ALB 60 s default). Turn off proxy buffering
 (deployment.md, "Reverse proxy"). Reconnects are safe: clients resume from
 their last cursor, inside the retention window.
+
+## SSE stream limit reached
+
+**Symptoms.** Stream requests answer 503 `service_unavailable` with
+`extras.reason = "stream_limit"` and `Retry-After: 5`. REST requests still
+work. `stellar_port_sse_open_streams` equals `--max-streams`.
+
+**Check.** Is the stream count real demand or leaked connections? Compare the
+gauge with the proxy's open connection count. Each stream polls RPC
+`getEvents` every 2 s, so `stellar_port_upstream_requests_total{method="getEvents"}`
+grows with it.
+
+**Act.** Add instances behind the proxy, or raise `--max-streams` only if RPC
+quota, file descriptors (`ulimit -n`) and memory allow. Do not set it to 0
+(no limit) in production.
+
+**Metric (proposed).** `stellar_port_sse_open_streams / <max-streams> > 0.8`
+for 10 min. Requests refused by the limit show up as
+`stellar_port_http_requests_total{route=~".*payments",code="503"}` (shared
+with upstream failures; check the logs or the `extras.reason`).
+
+## Restart and rolling deploy
+
+On SIGTERM Port drains (configuration.md, "Shutdown"): no new connections,
+open streams end, in-flight requests get up to `--shutdown-timeout`
+(default 10 s), then exit 0. stderr shows `shutting down` then `drained` or
+`shutdown timeout, open connections destroyed`.
+
+* Keep the orchestrator's kill timeout above `--shutdown-timeout`
+  (Compose `stop_grace_period: 15s`, Kubernetes
+  `terminationGracePeriodSeconds`, `docker stop --time`).
+* Take the instance out of the load balancer first (readiness), so new
+  stream requests do not get the `shutting_down` 503.
+* Each open stream reconnects once; the client resumes from `Last-Event-ID`.
+* Exit code 1 after a signal means a second signal cut the drain short.
 
 ## Dashboard shows nothing or the wrong thing
 
@@ -119,8 +164,10 @@ their last cursor, inside the retention window.
   are inconsistent; raise it with the migration workstream.
 * "Sample data" banner: a file is tagged `"sample": true` or named
   `*sample*`. It is a hand-written example, not a result.
-* Live status 404: Port does not serve `/port/capabilities` or `/metrics`
-  yet, or the dashboard server was started without `--port-url`.
+* Live status 404: the dashboard server was started without `--port-url`,
+  or Port runs with `--no-metrics` (`/metrics` is then 404).
+* Parity notes "N mismatch records were dropped by the producer's cap": the
+  report sets `truncatedMismatches`; totals are exact, the table is partial.
 
 ## Metric cardinality
 

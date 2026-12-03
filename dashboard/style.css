@@ -146,3 +146,7 @@ tr.financial td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
   .controls > * { flex: 1 1 100%; }
   td pre { max-width: 22ch; }
 }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--surface); }
+[hidden] { display: none !important; }

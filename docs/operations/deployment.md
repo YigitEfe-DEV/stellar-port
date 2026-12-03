@@ -34,6 +34,20 @@ Verified on 2026-12-03 with Podman 6.1.3 (Docker was not installed on the
 build machine): image 234 MB; with `--read-only --cap-drop ALL`,
 `GET /` 200 and healthcheck healthy against testnet RPC; stop in 0.3 s.
 
+Re-verified on 2026-12-03 (branch `ws2/person-3`, `podman build --format docker`,
+235 MB) against testnet RPC with `--sse-heartbeat 2`: `GET /` 200,
+healthcheck `healthy`; an open `/payments?cursor=now` stream had
+`x-accel-buffering: no` and `cache-control: no-cache`, received 6 live
+payment frames with `_links` and 3 `: keepalive` comments in about 10 s;
+`stellar_port_sse_open_streams 1`; `podman stop` took 0.31 s, exit code 0,
+logs `shutting down` then `drained` with `streams_closed: 1`. Not measured:
+a drain that has to wait for a slow in-flight request (covered by the
+child-process test only).
+
+Podman builds OCI images by default, and the OCI format drops `HEALTHCHECK`
+("has no defined healthcheck"). Build with `podman build --format docker`
+to keep it. Docker keeps it by default.
+
 ## Compose
 
 `docker-compose.yml` runs two services from one image:
@@ -62,10 +76,11 @@ Set `--public-url` to the external URL so HAL links point at the proxy.
 
 ### SSE (`Accept: text/event-stream` on payment routes)
 
-Port streams payments over one long HTTP response. Port sends **no
-heartbeat** today: a quiet account produces no bytes for long periods, so any
-idle timeout on the path closes the stream. Clients then reconnect with the
-last cursor (Horizon SDK behaviour), which is safe but noisy.
+Port streams payments over one long HTTP response. It writes a
+`: keepalive` comment every `--sse-heartbeat` seconds (default 15), so a
+quiet account still produces bytes. Keep the heartbeat below the shortest
+idle timeout on the path. If a stream is cut anyway, clients reconnect with
+the last cursor (Horizon SDK behaviour), which is safe but noisy.
 
 nginx:
 
@@ -84,8 +99,9 @@ location / {
 }
 ```
 
-Port does not send `X-Accel-Buffering: no`, so `proxy_buffering off` must be
-set in nginx.
+Port sends `X-Accel-Buffering: no` and `Cache-Control: no-cache` on event
+streams, so nginx does not buffer them even without `proxy_buffering off`;
+keep the setting anyway for proxies that ignore the header.
 
 Other proxies, same intent:
 
@@ -93,17 +109,23 @@ Other proxies, same intent:
 * HAProxy: `timeout tunnel 1h` (and `timeout server` large enough).
 * AWS ALB: idle timeout defaults to 60 s; raise it (max 4000 s).
 * Cloudflare: proxied HTTP responses time out after 100 s without bytes
-  (plan dependent). Without a heartbeat, quiet streams will be cut.
+  (plan dependent). The default 15 s heartbeat stays under it.
 
 Each open stream holds one connection and polls RPC `getEvents` every 2 s.
-Size proxy connection limits and RPC quotas for the number of streams you
-expect. These numbers are not measured yet.
+`--max-streams` (default 1000 per process) caps them; over the cap a stream
+request answers 503 with `Retry-After: 5`. Size proxy connection limits, RPC
+quotas and `ulimit -n` for the number of streams you expect. These numbers
+are not measured yet.
 
 ### Shutdown
 
-Port has no graceful drain. On SIGTERM it exits and open SSE streams drop;
-clients must reconnect. Rolling restarts are safe for REST and cause one
-reconnect per stream.
+On SIGTERM or SIGINT Port stops accepting connections, ends open event
+streams, waits up to `--shutdown-timeout` seconds (default 10) for
+in-flight requests, closes what is left and exits 0. Give the orchestrator a
+longer kill timeout: `docker-compose.yml` sets `stop_grace_period: 15s`;
+`docker stop` defaults to 10 s, so use `docker stop --time 15`. A rolling
+restart costs one reconnect per open stream and no failed REST request
+that finishes within the timeout.
 
 ## Slow networks
 
@@ -120,9 +142,9 @@ Compose passes `NODE_OPTIONS` through.
 
 ## Metrics endpoint
 
-`src/observability` has a Prometheus registry, but Port does not serve
-`GET /metrics` yet. When it does, scrape it from inside the network only:
-route labels are bounded but the endpoint has no auth.
+Port serves `GET /metrics` (Prometheus text format) unless started with
+`--no-metrics`. Scrape it from inside the network only: route labels are
+bounded but the endpoint has no auth. Block `/metrics` at the public proxy.
 
 ## CI
 

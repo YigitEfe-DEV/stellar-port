@@ -121,4 +121,21 @@ describe("createPrometheusMetrics", () => {
     const text = createPrometheusMetrics().render();
     expect(text.split("\n").filter((l) => l && !l.startsWith("#") && !l.includes("overflow"))).toEqual([]);
   });
+
+  it("renders gauges read at render time and skips readers that fail", () => {
+    let open = 2;
+    const metrics = createPrometheusMetrics({
+      gauges: [
+        { name: "sse_open_streams", help: "Event streams open right now.", read: () => open },
+        { name: "broken", help: "throws", read: () => { throw new Error("x"); } },
+        { name: "nan", help: "not a number", read: () => Number.NaN },
+      ],
+    });
+    expect(metrics.render()).toContain("# HELP stellar_port_sse_open_streams Event streams open right now.\n# TYPE stellar_port_sse_open_streams gauge\nstellar_port_sse_open_streams 2\n");
+    open = 0;
+    const text = metrics.render();
+    expect(text).toContain("stellar_port_sse_open_streams 0\n");
+    expect(text).not.toContain("stellar_port_broken");
+    expect(text).not.toContain("stellar_port_nan");
+  });
 });

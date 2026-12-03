@@ -26,5 +26,19 @@
       "actual": "0.1000000",
       "financial": true
     }
-  ]
+  ],
+  "cases": [
+    { "endpoint": "/accounts/{id}", "request": "/accounts/GSAMPLE1", "outcome": "equivalent" },
+    { "endpoint": "/accounts/{id}/payments", "request": "/accounts/GSAMPLE1/payments?limit=2", "outcome": "equivalent" },
+    { "endpoint": "/payments", "request": "/payments?limit=10", "outcome": "equivalent" },
+    { "endpoint": "/transactions/{hash}", "request": "/transactions/SAMPLEHASH1", "outcome": "equivalent" },
+    { "endpoint": "/ledgers/{sequence}", "request": "/ledgers/100", "outcome": "equivalent" },
+    { "endpoint": "/", "request": "/", "outcome": "equivalent" },
+    { "endpoint": "/trades", "request": "/trades?limit=1", "outcome": "unknown", "reason": "sample: endpoint outside the Port profile" },
+    { "endpoint": "/payments", "request": "/payments?cursor=now#id=SAMPLE-1", "outcome": "unknown", "reason": "sample: stream event outside the capture window" },
+    { "endpoint": "/accounts/{id}", "request": "/accounts/GSAMPLE", "outcome": "mismatched" },
+    { "endpoint": "/accounts/{id}/payments", "request": "/accounts/GSAMPLE/payments?limit=2", "outcome": "mismatched" }
+  ],
+  "truncatedCases": 0,
+  "truncatedMismatches": 0
 }

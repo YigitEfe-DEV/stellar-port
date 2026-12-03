@@ -6,8 +6,8 @@
   "root": "sample-app/",
   "filesScanned": 3,
   "findings": [
-    { "file": "sample-app/src/wallet.ts", "line": 12, "usage": "Horizon.Server", "endpoint": null, "support": "supported", "rpcNative": null },
-    { "file": "sample-app/src/wallet.ts", "line": 30, "usage": ".payments()", "endpoint": "/payments", "support": "supported", "rpcNative": "getEvents" },
+    { "file": "sample-app/src/wallet.ts", "line": 12, "column": 16, "usage": "Horizon.Server", "endpoint": null, "support": "supported", "rpcNative": null, "matrix": null },
+    { "file": "sample-app/src/wallet.ts", "line": 30, "column": 22, "usage": ".payments()", "endpoint": "/payments", "support": "supported", "rpcNative": "getEvents", "matrix": "SAMPLE P0 GET /payments" },
     { "file": "sample-app/src/history.ts", "line": 8, "usage": ".trades()", "endpoint": "/trades", "support": "unsupported", "rpcNative": null },
     { "file": "sample-app/src/stream.ts", "line": 4, "usage": "fetch(horizon)", "endpoint": null, "support": "unknown", "rpcNative": null }
   ]

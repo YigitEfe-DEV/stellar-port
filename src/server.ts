@@ -13,7 +13,8 @@ import { rootResource } from "./root.js";
 import { fetchTransactionPage, transactionRecord, type HorizonTransactionRecord } from "./transactions.js";
 import { parsePageQuery, parseTransactionListParams, rejectUnsupportedPaymentParams, type PageQuery } from "./query.js";
 import type { RpcBackend } from "./rpc.js";
-import { createPaymentStream, formatPaymentFrame, formatProblemFrame } from "./sse.js";
+import { attachSseStreams, createPaymentStream, formatPaymentFrame, formatProblemFrame, SSE_HEADERS, SseStreams, type SseLimits } from "./sse.js";
+import type { Logger } from "./observability/logger.js";
 import { decodeToid, parseToid } from "./toid.js";
 
 /**
@@ -98,6 +99,10 @@ export interface PortOptions {
    * `render()`. When absent, `/metrics` is 404.
    */
   readonly metrics?: PortMetrics;
+  /** Event stream heartbeat and connection limit (sse.ts). */
+  readonly sse?: SseLimits;
+  /** Where request errors (5xx, failed streams) are logged. None: not logged. */
+  readonly logger?: Logger;
 }
 
 /** A client with the shape of the Horizon client, backed by Stellar RPC. */
@@ -191,15 +196,23 @@ export function createPortServer(client: PortClient, options: PortOptions = {}):
   }
   const base = normaliseBaseUrl(configured);
   const metrics = options.metrics ?? client.options.metrics;
-  return createServer((request: IncomingMessage, response: ServerResponse) => {
+  const logger = options.logger ?? client.options.logger;
+  const streams = new SseStreams(options.sse ?? client.options.sse);
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    // Graceful shutdown (shutdown.ts): let keep-alive clients go once answered.
+    if (streams.draining) response.setHeader("connection", "close");
     if (metrics) {
       const started = performance.now();
       const route = routeOf(new URL(request.url ?? "/", "http://placeholder.invalid").pathname);
       // `close` fires for finished responses and for clients that went away (SSE).
       response.once("close", () => observeRequest(metrics, route, response.statusCode, performance.now() - started));
     }
-    handle(client, { ...options, ...(metrics ? { metrics } : {}) }, base, request, response).catch((error: unknown) => {
+    handle(client, { ...options, ...(metrics ? { metrics } : {}), ...(logger ? { logger } : {}) }, streams, base, request, response).catch((error: unknown) => {
       const problem = problemOf(error);
+      if (problem.status >= 500 && logger) {
+        const route = routeOf(new URL(request.url ?? "/", "http://placeholder.invalid").pathname);
+        logger.error("request failed", { method: request.method, route, status: problem.status, type: problem.type, error: errorMessage(error) });
+      }
       if (response.headersSent) {
         response.end();
         return;
@@ -207,6 +220,12 @@ export function createPortServer(client: PortClient, options: PortOptions = {}):
       writeJson(response, problem.status, problem, PROBLEM_JSON);
     });
   });
+  attachSseStreams(server, streams);
+  return server;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.name + ": " + error.message : String(error);
 }
 
 const HAL_JSON = "application/hal+json; charset=utf-8";
@@ -215,6 +234,7 @@ const PROBLEM_JSON = "application/problem+json; charset=utf-8";
 async function handle(
   client: PortClient,
   options: PortOptions,
+  streams: SseStreams,
   base: string,
   request: IncomingMessage,
   response: ServerResponse,
@@ -264,7 +284,7 @@ async function handle(
     const query = parsePageQuery(url.searchParams);
     rejectUnsupportedPaymentParams(url.searchParams);
     if (wantsEventStream(request)) {
-      await streamPayments(client, options, request, response, query, account);
+      await streamPayments(client, options, streams, base, response, query, account);
       return;
     }
     const result = await client.payments().page(query, account);
@@ -337,7 +357,8 @@ function wantsEventStream(request: IncomingMessage): boolean {
 async function streamPayments(
   client: PortClient,
   options: PortOptions,
-  request: IncomingMessage,
+  streams: SseStreams,
+  base: string,
   response: ServerResponse,
   query: PageQuery,
   account: string | undefined,
@@ -345,6 +366,8 @@ async function streamPayments(
   if (account !== undefined && !StrKey.isValidEd25519PublicKey(account)) {
     throw badRequest("account_id", INVALID_ACCOUNT_ID);
   }
+  // Count the stream before any upstream call; 503 when over --max-streams.
+  streams.admit(response);
   const health = await client.backend.getHealth();
   let start: { startLedger: number } | { cursor: string };
   if (query.cursor === "" || query.cursor === "now") {
@@ -357,14 +380,11 @@ async function streamPayments(
     }
     start = { cursor: rpcCursorAfter(after) };
   }
-  response.writeHead(200, {
-    "content-type": "text/event-stream",
-    "cache-control": "no-cache",
-    connection: "keep-alive",
-  });
+  response.writeHead(200, SSE_HEADERS);
   // Send the headers now: with no payment yet the client would otherwise wait
   // for the first frame to learn the stream is open.
   response.flushHeaders();
+  streams.startHeartbeat(response);
   const stream = createPaymentStream(client.backend, {
     ...start,
     ...(account !== undefined ? { accounts: [account] } : {}),
@@ -374,12 +394,16 @@ async function streamPayments(
   response.on("close", () => stream.close());
   try {
     for await (const payment of stream) {
-      response.write(formatPaymentFrame(payment));
+      // Ended by a graceful shutdown or by the client: stop writing.
+      if (response.writableEnded) break;
+      response.write(formatPaymentFrame(payment, base));
     }
   } catch (error) {
     // D17: the stream ends with the problem instead of retrying forever
     // silently. A client reconnects with the id of the last frame it got.
-    response.write(formatProblemFrame(problemOf(error)));
+    const problem = problemOf(error);
+    options.logger?.warn("payment stream failed", { status: problem.status, type: problem.type, error: errorMessage(error) });
+    if (!response.writableEnded) response.write(formatProblemFrame(problem));
   }
   response.end();
 }
