@@ -467,3 +467,44 @@ stops at the first empty page without reading `port_paging` stops early.
 Full fix needs the W07 event store (per-account index). The deadline makes
 the body depend on timing for slow scans (records are the same, only where
 the page ends differs).
+
+## Payment stream: the same records as the REST page (2026-12-06, workstream 1)
+
+D20 closed. The event stream of `/payments` and `/accounts/{id}/payments`
+used `resolvePayments` and `transferFilters` (`src/payments.ts`), so it carried
+only the classic `payment` operations. Horizon lists every payment-like
+operation in both feeds (`IsPayment()`, W06), and the REST page has carried
+them since W06. The stream now uses `resolvePaymentRecords` and
+`paymentFilters` (`src/payment-records.ts`): the same resolver and the same
+filters as the page.
+
+* An account feed applies Horizon's `Participants()` rule to the account. The
+  resolver takes a set of participants now, so a feed of several accounts is
+  filtered the same way a feed of one account is.
+* One record per operation: the events of an operation can straddle two RPC
+  batches, and a poll that reads the same batch again does not repeat the
+  record (the record id is remembered for the life of the stream).
+* A record whose transaction cannot be read ends the stream with the 503
+  `upstream_unavailable` problem, a payment-like operation Port cannot render
+  with the 501 `unsupported_record` problem: the stream is never short.
+* A poll that brought nothing new waits before the next one. Before, a page of
+  records already seen turned the stream into a busy loop that polled the node
+  as fast as it could answer.
+* The network passphrase is read from the node (`getNetwork`) when it is not
+  configured: the asset contract ids depend on it.
+* The transaction cache of a stream is bounded (256 entries), so a stream that
+  runs for hours does not keep every transaction it ever resolved.
+
+Evidence: `test/sse-records.test.ts` replays the capture of 2026-12-03: for the
+seven ledgers (one per payment-like type) the records of the stream are the
+records of Horizon `/ledgers/{L}/payments`, field by field and in order, links
+included (`withPaymentLinks`). The account feed, the account merge the classic
+resolver skipped, the repeated record, the unreadable transaction and the
+frames of the HTTP stream are covered there too.
+
+Frame format: the event name stays `payment` (it is the payments stream) and
+the record carries the same `_links` as the REST record.
+
+Fixed on the way: the fake RPC of the tests built its transaction hashes with
+`hash().toString("hex")`, but the SDK returns bytes, not a `Buffer`, so the
+hash was a comma separated list of numbers (`test/support/fake-rpc.ts`).

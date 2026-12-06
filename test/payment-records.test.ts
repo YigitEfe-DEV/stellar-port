@@ -126,7 +126,7 @@ describe("payment-like operations (testnet 2026-12-03)", () => {
       const horizon = call.body._embedded.records.filter(inLedger(ledger)).map(withoutLinks);
       const { records } = await resolvePaymentRecords(backend, events.filter((e) => matchesFilters(e, paymentFilters(account))), {
         networkPassphrase: Networks.TESTNET,
-        account,
+        participants: [account],
       });
       const issuerOnly = horizon.filter((r) => !records.some((p) => p.id === r.id));
       for (const missing of issuerOnly) {

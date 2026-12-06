@@ -108,7 +108,7 @@ export async function fetchPaymentPage(
     resolve: async (events) => {
       const resolved = await resolvePaymentRecords(backend, events, {
         networkPassphrase,
-        ...(account !== undefined ? { account } : {}),
+        ...(account !== undefined ? { participants: [account] } : {}),
         transactions,
         ...(options.batch === false ? { batch: false } : {}),
       });
