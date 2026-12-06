@@ -162,7 +162,7 @@ describe("stream errors (D17)", () => {
     };
     const stream = createPaymentStream(rpc, { startLedger: 1_000, pollIntervalMs: 1 });
     for await (const payment of stream) {
-      expect(payment.amount).toBe("1.0000000");
+      expect(payment).toMatchObject({ type: "payment", amount: "1.0000000" });
       stream.close();
     }
     expect(calls).toBe(2);

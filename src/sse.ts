@@ -1,9 +1,8 @@
 import type { Server, ServerResponse } from "node:http";
-import { PortError, type Problem } from "./errors.js";
+import { PortError, type Problem, unsupportedRecord, upstreamUnavailable } from "./errors.js";
 import { withPaymentLinks } from "./hal.js";
-import type { HorizonPayment } from "./horizon.js";
-import { resolvePayments, transferFilters } from "./payments.js";
-import { classifyUpstreamError, UpstreamError, type RpcBackend } from "./rpc.js";
+import { paymentFilters, resolvePaymentRecords, type HorizonPaymentRecord, type ResolvedTransaction } from "./payment-records.js";
+import { classifyUpstreamError, type RpcBackend } from "./rpc.js";
 
 /**
  * Server sent events, in the format the Horizon payment stream uses.
@@ -25,12 +24,12 @@ export function formatSseFrame(event: string, data: unknown, id?: string): strin
 }
 
 /**
- * Format a payment the way the Horizon stream does. With `baseUrl` (the
+ * Format a payment record the way the Horizon stream does. With `baseUrl` (the
  * normalised public base URL) the record carries the same `_links` as the
  * REST record, as Horizon's stream events do.
  */
-export function formatPaymentFrame(payment: HorizonPayment, baseUrl?: string): string {
-  return formatSseFrame("payment", baseUrl === undefined ? payment : withPaymentLinks(baseUrl, payment), payment.paging_token);
+export function formatPaymentFrame(record: HorizonPaymentRecord, baseUrl?: string): string {
+  return formatSseFrame("payment", baseUrl === undefined ? record : withPaymentLinks(baseUrl, record), record.paging_token);
 }
 
 /**
@@ -45,7 +44,11 @@ export function formatProblemFrame(problem: Problem): string {
 
 /** The options of a payment stream. */
 export interface PaymentStreamOptions {
-  /** Only stream the payments of these accounts, when given. */
+  /**
+   * Only stream the payments of these accounts, when given. With one account
+   * the RPC filter narrows the events; with several the feed is filtered on
+   * the participants of the operation, as Horizon does.
+   */
   readonly accounts?: readonly string[];
   /** The ledger to start from. */
   readonly startLedger?: number;
@@ -55,7 +58,10 @@ export interface PaymentStreamOptions {
   readonly limit?: number;
   /** How long to wait between two polls, in milliseconds. */
   readonly pollIntervalMs?: number;
-  /** The network passphrase, used to parse transaction envelopes. */
+  /**
+   * The network passphrase, used to parse transaction envelopes and to name
+   * the Stellar Asset Contracts. Read from the node when it is not given.
+   */
   readonly networkPassphrase?: string;
   /**
    * Transient upstream failures (timeout, node unavailable) tolerated in a
@@ -67,8 +73,8 @@ export interface PaymentStreamOptions {
 
 /** A payment stream, as an async iterable of payments. */
 export interface PaymentStream {
-  /** The payments, in the order they happened. */
-  [Symbol.asyncIterator](): AsyncIterator<HorizonPayment>;
+  /** The payment records, in the order they happened. */
+  [Symbol.asyncIterator](): AsyncIterator<HorizonPaymentRecord>;
   /** Stop the stream. */
   close(): void;
 }
@@ -91,14 +97,32 @@ export function createPaymentStream(
   let closed = false;
   let cursor: string | undefined = options.cursor;
   let startLedger = options.startLedger;
-  // RPC can filter on one account (two topic filters); more accounts are
-  // filtered here, on top of the unfiltered transfer feed.
+  // RPC can filter on one account (five topic patterns); with several
+  // accounts the global feed is filtered here, on the participants of the
+  // operation, the way Horizon builds an account feed.
   const accounts = options.accounts ?? [];
-  const filters = transferFilters(accounts.length === 1 ? accounts[0] : undefined);
+  const filters = paymentFilters(accounts.length === 1 ? accounts[0] : undefined);
+  // One record per operation: the events of one operation can straddle two
+  // RPC batches, and a poll that finds the same batch again must not repeat
+  // the record.
+  const seen = new Set<string>();
+  // One transaction cache for the life of the stream: the same transaction is
+  // read again when its events straddle two batches. Bounded, so a stream
+  // that runs for hours does not keep every transaction it ever resolved.
+  const transactions = new Map<string, Promise<ResolvedTransaction | undefined>>();
+  const TRANSACTION_CACHE_LIMIT = 256;
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  async function* iterate(): AsyncGenerator<HorizonPayment> {
+  /** The network of the node: the asset contract ids depend on it. */
+  async function passphraseOf(): Promise<string> {
+    if (options.networkPassphrase !== undefined) return options.networkPassphrase;
+    if (!backend.getNetwork) throw upstreamUnavailable("getNetwork", "method_unavailable");
+    return (await backend.getNetwork()).passphrase;
+  }
+
+  async function* iterate(): AsyncGenerator<HorizonPaymentRecord> {
+    const passphrase = await passphraseOf();
     while (!closed) {
       const request = cursor
         ? { filters, cursor, limit }
@@ -121,22 +145,44 @@ export function createPaymentStream(
       }
 
       if (page.events.length > 0) {
-        const { payments, skipped } = await resolvePayments(backend, page.events, {
-          ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
+        // Every payment-like operation Horizon lists in `/payments` (W06), not
+        // only the classic ones: the stream carries the same records as the
+        // REST page.
+        const resolved = await resolvePaymentRecords(backend, page.events, {
+          networkPassphrase: passphrase,
+          ...(accounts.length > 0 ? { participants: accounts } : {}),
+          transactions,
         });
-        // A transfer whose transaction could not be read may be a payment:
-        // fail rather than skip it silently, and keep the cursor before it.
-        if (skipped.transaction_unavailable > 0) {
-          throw new UpstreamError("unavailable", "getTransaction", skipped.transaction_unavailable + " transaction(s) could not be read");
+        // A record whose transaction could not be read may be a payment: fail
+        // rather than skip it silently, and keep the cursor before it.
+        if (resolved.skipped.transaction_unavailable > 0) {
+          throw upstreamUnavailable("getTransaction", "transaction_unavailable");
+        }
+        // The same for a payment-like operation Port cannot render.
+        const unsupported = resolved.unsupported[0];
+        if (unsupported !== undefined) {
+          throw unsupportedRecord(unsupported.id, unsupported.reason);
+        }
+        // The oldest transactions go first: the ones still needed are the
+        // recent ones, whose events straddle the current batch.
+        while (transactions.size > TRANSACTION_CACHE_LIMIT) {
+          const oldest = transactions.keys().next();
+          if (oldest.done) break;
+          transactions.delete(oldest.value);
         }
         cursor = page.cursor;
         startLedger = undefined;
-        for (const payment of payments) {
-          if (accounts.length > 1 && !accounts.includes(payment.from) && !accounts.includes(payment.to)) {
-            continue;
-          }
-          yield payment;
+        let fresh = 0;
+        for (const record of resolved.records) {
+          if (seen.has(record.id)) continue;
+          seen.add(record.id);
+          fresh++;
+          yield record;
         }
+        // A poll that brought nothing new waits before the next one: a page of
+        // records already seen must not turn the stream into a busy loop that
+        // hammers the node.
+        if (fresh === 0) await sleep(pollIntervalMs);
       } else {
         await sleep(pollIntervalMs);
       }

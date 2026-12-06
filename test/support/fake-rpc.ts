@@ -59,7 +59,9 @@ export class FakeRpc implements RpcBackend {
       );
     }
     const built = builder.setTimeout(0).build();
-    const hash = built.hash().toString("hex");
+    // `hash()` returns bytes, not a Buffer: without the conversion the
+    // "hash" would be a comma separated list of numbers.
+    const hash = Buffer.from(built.hash()).toString("hex");
     this.transactions.set(hash, {
       status: "SUCCESS",
       txHash: hash,
@@ -77,6 +79,27 @@ export class FakeRpc implements RpcBackend {
       const hash = (ledger.toString(16) + "-" + order).padStart(64, "e");
       this.transactions.set(hash, { status: "SUCCESS", txHash: hash, ledger, applicationOrder: order });
     }
+  }
+
+  /**
+   * Add a transaction that merges an account into another. Horizon lists the
+   * merge in `/payments` (its `IsPayment()` rule holds for `account_merge`),
+   * and the merged balance moves as a CAP-67 transfer of the native asset.
+   */
+  addMergeTransaction(ledger: number, tx: number, source: string, destination: string, stroops: bigint): string {
+    const builder = new TransactionBuilder(new Account(source, "1"), { fee: "100", networkPassphrase: Networks.TESTNET });
+    builder.addOperation(Operation.accountMerge({ destination }));
+    const built = builder.setTimeout(0).build();
+    const hash = Buffer.from(built.hash()).toString("hex");
+    this.transactions.set(hash, {
+      status: "SUCCESS",
+      txHash: hash,
+      ledger,
+      applicationOrder: tx,
+      envelopeXdr: built.toEnvelope().toXDR("base64"),
+    });
+    this.addEvent(ledger, tx, 0, hash, source, destination, stroops);
+    return hash;
   }
 
   /**

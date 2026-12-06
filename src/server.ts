@@ -387,18 +387,19 @@ async function streamPayments(
   // for the first frame to learn the stream is open.
   response.flushHeaders();
   streams.startHeartbeat(response);
+  const passphrase = options.networkPassphrase ?? client.options.networkPassphrase;
   const stream = createPaymentStream(client.backend, {
     ...start,
     ...(account !== undefined ? { accounts: [account] } : {}),
-    ...(options.networkPassphrase ? { networkPassphrase: options.networkPassphrase } : {}),
+    ...(passphrase !== undefined ? { networkPassphrase: passphrase } : {}),
   });
   // The response, not the request, reports a client that went away.
   response.on("close", () => stream.close());
   try {
-    for await (const payment of stream) {
+    for await (const record of stream) {
       // Ended by a graceful shutdown or by the client: stop writing.
       if (response.writableEnded) break;
-      response.write(formatPaymentFrame(payment, base));
+      response.write(formatPaymentFrame(record, base));
     }
   } catch (error) {
     // D17: the stream ends with the problem instead of retrying forever

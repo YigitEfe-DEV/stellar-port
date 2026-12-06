@@ -24,7 +24,7 @@ call on day one, and it checks its answers against real Horizon responses.
 | Endpoint | Notes |
 | --- | --- |
 | `GET /` | Root document from `getHealth`; `history_elder_ledger` is the RPC window, not Horizon's |
-| `GET /payments`, `GET /accounts/{id}/payments` | From CAP-67 unified asset events; HAL links, Horizon paging, `Accept: text/event-stream` for SSE |
+| `GET /payments`, `GET /accounts/{id}/payments` | From CAP-67 unified asset events; HAL links, Horizon paging, `Accept: text/event-stream` for SSE (the stream carries the same records as the page) |
 | `GET /accounts/{id}` | Full Horizon account record from one ledger snapshot, with `port_completeness` |
 | `GET /transactions/{hash}` | Transaction lookup |
 

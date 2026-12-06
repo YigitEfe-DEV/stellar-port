@@ -463,14 +463,15 @@ type Context = { readonly id: string; readonly createdAt: string; readonly hash:
 
 /**
  * The Horizon record of operation `index`, or why there is none.
- * `participant` is the account of an account feed (Horizon `Participants()`).
+ * `participants` are the accounts of an account feed (Horizon `Participants()`);
+ * an operation none of them takes part in is not in their feed.
  */
 function recordOf(
   view: TxView,
   index: number,
   ctx: Context,
   passphrase: string,
-  participant: string | undefined,
+  participants: readonly string[] | undefined,
 ): ParseOutcome<HorizonPaymentRecord> | { skip: RecordSkipReason } {
   const op = view.operations[index];
   if (!op) return { skip: "not_payment_operation" };
@@ -493,7 +494,7 @@ function recordOf(
     ...(sponsor !== undefined ? { sponsor } : {}),
   });
   const participates = (...accounts: Array<string | undefined>) =>
-    participant === undefined || accounts.includes(participant);
+    participants === undefined || accounts.some((account) => account !== undefined && participants.includes(account));
 
   switch (body.type) {
     case "createAccount": {
@@ -605,7 +606,11 @@ function recordOf(
         if ("ok" in parsed) changes.push(parsed.ok);
       }
       if (changes.length === 0) return { skip: "not_payment_operation" };
-      if (participant !== undefined && participant !== source.account && !changes.some((c) => c.from === participant || c.to === participant)) {
+      if (
+        participants !== undefined &&
+        !participants.includes(source.account) &&
+        !changes.some((c) => (c.from !== undefined && participants.includes(c.from)) || (c.to !== undefined && participants.includes(c.to)))
+      ) {
         return { skip: "not_participant" };
       }
       const fn = (body.invokeHostFunctionOp as { hostFunction: { type: string; invokeContract?: InvokeContractArgs } }).hostFunction;
@@ -677,8 +682,11 @@ export async function resolvePaymentRecords(
   events: ReadonlyArray<RpcEvent>,
   options: {
     networkPassphrase: string;
-    /** The account of an account feed: operations it does not participate in are skipped. */
-    account?: string;
+    /**
+     * The accounts of an account feed: operations none of them take part in
+     * are skipped (Horizon `Participants()`). Absent: the global feed.
+     */
+    participants?: readonly string[];
     transactions?: Map<string, Promise<TxView | undefined>>;
     concurrency?: number;
     batch?: boolean;
@@ -754,7 +762,13 @@ export async function resolvePaymentRecords(
     }
     let outcome: ReturnType<typeof recordOf>;
     try {
-      outcome = recordOf(view, event.operationIndex, { id, createdAt: event.ledgerClosedAt, hash: event.txHash as string }, passphrase, options.account);
+      outcome = recordOf(
+        view,
+        event.operationIndex,
+        { id, createdAt: event.ledgerClosedAt, hash: event.txHash as string },
+        passphrase,
+        options.participants,
+      );
     } catch (error) {
       outcome = { unsupported: error instanceof Error ? error.message : String(error) };
     }
