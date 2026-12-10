@@ -43,7 +43,7 @@
     "typecheck:tests": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.4.0",
+    "@stellar/stellar-sdk": "^17.5.0",
     "commander": "^14.0.3"
   },
   "devDependencies": {
