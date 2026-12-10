@@ -4,7 +4,7 @@
 
 
 # ---- build: install all deps, compile TypeScript, drop dev deps ----
-FROM node:22.23.5-alpine3.24 AS build
+FROM node:26.14.0-alpine3.24 AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
@@ -15,7 +15,7 @@ RUN npm run build \
  && npm cache clean --force
 
 # ---- runtime: compiled output and production deps only, non-root ----
-FROM node:22.23.5-alpine3.24 AS runtime
+FROM node:26.14.0-alpine3.24 AS runtime
 ENV NODE_ENV=production
 # tini as PID 1 forwards SIGTERM to Node (Node as PID 1 would ignore it).
 # Port then drains for up to --shutdown-timeout (default 10 s) and exits 0;
